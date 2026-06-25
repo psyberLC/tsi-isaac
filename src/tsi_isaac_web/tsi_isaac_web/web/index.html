@@ -1,0 +1,1618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b0d0f">
+<title>Isaac Manual — Teleop</title>
+<style>
+/* ===================================================================
+   Isaac Manual teleop UI
+   Utilitarian dark control panel. Landscape-first, touch-only.
+   =================================================================== */
+
+:root {
+  --bg:       #0b0d0f;
+  --panel:    #15181c;
+  --edge:     #2a2f35;
+  --fg:       #e6ebf0;
+  --dim:      #7a828b;
+  --accent:   #d17a22;   /* industrial orange, readable on dark */
+  --accent2:  #33c2a8;   /* teal — secondary actions */
+  --danger:   #d93d3d;
+  --good:     #4ea84a;
+  --pad:      10px;
+  --r:        8px;
+  --shadow:   0 2px 0 rgba(0,0,0,0.5), 0 0 0 1px var(--edge) inset;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--fg);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#app {
+  position: fixed; inset: 0;
+  display: grid;
+  grid-template-columns: 180px 1fr 180px;
+  grid-template-rows: 1fr auto;
+  gap: var(--pad);
+  padding: var(--pad);
+}
+
+/* ------ Camera panel ------ */
+.cam {
+  grid-column: 2; grid-row: 1;
+  position: relative;
+  background: #000;
+  border-radius: var(--r);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.cam img {
+  width: 100%; height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.cam-overlay {
+  position: absolute; top: 8px; left: 8px; right: 8px;
+  display: flex; justify-content: space-between;
+  pointer-events: none;
+  font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+}
+.cam-overlay .tag {
+  background: rgba(0,0,0,0.6);
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--accent);
+  pointer-events: auto;
+}
+.cam-toggle {
+  position: absolute; top: 8px; right: 8px;
+  display: flex; gap: 4px;
+  background: rgba(0,0,0,0.6);
+  padding: 4px; border-radius: 6px;
+  pointer-events: auto;
+}
+.cam-toggle button {
+  background: transparent; border: 0;
+  color: var(--dim);
+  font-family: inherit; font-size: 11px;
+  padding: 4px 10px; border-radius: 4px;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  cursor: pointer;
+}
+.cam-toggle button.on {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+/* ------ Joystick (left) ------ */
+.joy-pane {
+  grid-column: 1; grid-row: 1;
+  background: var(--panel);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  position: relative;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.pane-label {
+  text-align: center;
+  padding: 8px;
+  font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+  color: var(--dim);
+  border-bottom: 1px solid var(--edge);
+}
+.joy-zone {
+  flex: 1;
+  position: relative;
+  touch-action: none;
+}
+.joy-base, .joy-thumb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.joy-base {
+  width: 140px; height: 140px;
+  border: 2px solid var(--edge);
+  background: radial-gradient(circle, #1a1d22 0%, #101215 100%);
+}
+.joy-thumb {
+  width: 54px; height: 54px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(209,122,34,0.2), 0 4px 12px rgba(0,0,0,0.5);
+  transition: background 0.08s;
+}
+.joy-thumb.active { background: #e89442; }
+.joy-mode {
+  padding: 8px;
+  display: flex; gap: 4px; flex-direction: column;
+  border-top: 1px solid var(--edge);
+}
+.joy-mode button {
+  background: transparent;
+  border: 1px solid var(--edge);
+  color: var(--dim);
+  font-family: inherit; font-size: 10px;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 8px; border-radius: 4px;
+  cursor: pointer;
+}
+.joy-mode button.on {
+  background: var(--accent2);
+  border-color: var(--accent2);
+  color: var(--bg);
+  font-weight: 700;
+}
+
+/* ------ Speed slider (base + arm panes) ------ */
+.speed-row {
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--edge);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.speed-row .lbl {
+  display: flex; justify-content: space-between;
+  font-size: 9px; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--dim);
+}
+.speed-row .lbl .val { color: var(--accent); font-weight: 700; }
+.speed-row input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 3px; background: var(--edge);
+  border-radius: 2px;
+  outline: none;
+}
+.speed-row input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent); cursor: pointer;
+  border: 2px solid var(--bg);
+}
+.speed-row input[type=range]::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent); cursor: pointer; border: 2px solid var(--bg);
+}
+
+/* ------ Arm pane (right) ------ */
+.arm-pane {
+  grid-column: 3; grid-row: 1;
+  background: var(--panel);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.arm-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: repeat(4, 1fr);
+  gap: 4px;
+  padding: 8px;
+}
+.btn {
+  background: #1a1d22;
+  border: 1px solid var(--edge);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 14px; font-weight: 600;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: manipulation;
+  user-select: none;
+}
+.btn:active, .btn.active { background: var(--accent); color: var(--bg); }
+.btn.grip { background: #1a1d22; color: var(--accent2); }
+.btn.grip:active, .btn.grip.active { background: var(--accent2); color: var(--bg); }
+.btn.home { background: #1a1d22; color: var(--good); }
+.btn.home:active { background: var(--good); color: var(--bg); }
+.btn.danger { color: var(--danger); }
+.btn.danger:active { background: var(--danger); color: var(--bg); }
+
+/* Per-joint control panel -- collapsed by default so it does not
+   crowd the Cartesian pad. */
+.joint-panel { margin-top: 8px; font-size: 13px; }
+.joint-panel summary {
+  cursor: pointer; color: var(--dim); padding: 4px 0;
+  user-select: none;
+}
+.joint-grid {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 6px; align-items: center; margin-top: 6px;
+}
+.joint-label { color: var(--fg); font-size: 13px; }
+.btn.jnt {
+  min-width: 44px; padding: 8px 0; font-size: 16px;
+  background: #1a1d22;
+}
+.btn.jnt:active { background: var(--accent); color: var(--bg); }
+
+.btn .sub {
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  margin-left: 4px;
+}
+
+.arm-foot {
+  padding: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  border-top: 1px solid var(--edge);
+}
+
+/* ------ Status bar ------ */
+.status {
+  grid-column: 1 / -1; grid-row: 2;
+  background: var(--panel);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  padding: 8px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px; letter-spacing: 0.06em;
+}
+.status .item { display: flex; gap: 8px; align-items: center; }
+.status .item .k { color: var(--dim); text-transform: uppercase; font-size: 9px; letter-spacing: 0.15em; }
+.status .item .v { color: var(--fg); }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--dim);
+  box-shadow: 0 0 0 0 rgba(0,0,0,0);
+}
+.dot.ok { background: var(--good); box-shadow: 0 0 8px var(--good); }
+.dot.err { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+
+/* ------ Map view (Nav2 SLAM) ------ */
+/* The map is rendered into a <canvas> overlaying the camera area
+   when the user taps the MAP toggle. We re-fetch /map.png on every
+   map_update WS message and draw the robot pose on top live. The
+   canvas captures pointer events for tap-to-set-goal: a single tap
+   sets x,y at yaw=current; a press-and-drag sets x,y plus a heading
+   from drag direction. */
+.map-wrap {
+  position: absolute; inset: 0;
+  display: none;
+  background: #1a1d22;
+  align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.map-wrap.on { display: flex; }
+.map-canvas {
+  width: 100%; height: 100%;
+  touch-action: none;
+}
+.map-overlay {
+  position: absolute; bottom: 8px; left: 8px; right: 8px;
+  display: flex; gap: 8px; flex-wrap: wrap;
+  pointer-events: none;
+  font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.map-overlay .tag {
+  background: rgba(0,0,0,0.7);
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--accent);
+  pointer-events: auto;
+}
+.map-overlay .hint {
+  background: rgba(0,0,0,0.7);
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--dim);
+  pointer-events: auto;
+}
+
+/* Goal pill in the status bar (shows current goal status). */
+.goal {
+  display: flex; align-items: center; gap: 8px;
+}
+.goal .pill {
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: #1a1d22;
+  border: 1px solid var(--edge);
+  color: var(--dim);
+  font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+  min-width: 64px; text-align: center;
+}
+.goal .pill.set    { color: var(--accent2); border-color: var(--accent2); }
+.goal .pill.idle   { color: var(--dim); }
+.goal-btn {
+  background: #1a1d22;
+  border: 1px solid var(--edge);
+  color: var(--fg);
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-family: inherit; font-size: 11px;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  cursor: pointer;
+  font-weight: 500;
+}
+.goal-btn.stop {
+  color: var(--danger); border-color: var(--danger);
+  font-weight: 700; padding: 8px 16px;
+  /* Bigger than the surrounding pills -- intentional, this is the
+     emergency button and should be hard to miss. */
+}
+.goal-btn.stop:active {
+  background: var(--danger); color: var(--bg);
+}
+.goal-btn.resume {
+  color: var(--ok, #4caf50); border-color: var(--ok, #4caf50);
+  font-weight: 700; padding: 8px 16px;
+}
+.goal-btn.resume:active {
+  background: var(--ok, #4caf50); color: var(--bg);
+}
+.goal-btn.resume:disabled {
+  /* Visible but clearly inert while the Nav2 goal cancel is still
+     in flight -- the operator can see Resume exists but is not yet
+     safe to use. */
+  color: var(--dim); border-color: var(--edge);
+  cursor: not-allowed; opacity: 0.55;
+}
+.goal-btn.resume.pending {
+  /* 'Retry Cancel' state: clickable (re-sends the cancel) but
+     amber, to signal the goal is not yet confirmed cleared. */
+  color: var(--warn, #e0a020); border-color: var(--warn, #e0a020);
+}
+.goal-btn.resume.pending:active {
+  background: var(--warn, #e0a020); color: var(--bg);
+}
+.goal-btn.trace {
+  color: var(--dim); border-color: var(--edge);
+}
+.goal-btn.trace:active {
+  background: var(--edge); color: var(--fg);
+}
+
+/* ------ Console (errors button + slide-up panel) ------ */
+.console-btn {
+  background: #1a1d22;
+  border: 1px solid var(--edge);
+  color: var(--dim);
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-family: inherit;
+  cursor: pointer;
+  position: relative;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.console-btn .console-icon {
+  font-weight: 800; font-size: 14px;
+  display: inline-block; width: 14px; text-align: center;
+}
+.console-btn.has-errors {
+  color: var(--danger); border-color: var(--danger);
+  /* Pulse so the icon is hard to miss when the operator's eye is
+     on the camera view. CSS animation is purely visual; doesn't
+     change semantics. */
+  animation: console-pulse 1.4s ease-in-out infinite;
+}
+.console-btn.has-warns {
+  color: #d6b541; border-color: #d6b541;
+}
+@keyframes console-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217,61,61,0.7); }
+  50%      { box-shadow: 0 0 0 6px rgba(217,61,61,0.0); }
+}
+.console-badge {
+  background: var(--danger); color: var(--bg);
+  font-size: 10px; font-weight: 700;
+  border-radius: 8px; padding: 0 5px;
+  min-width: 14px; text-align: center;
+  line-height: 14px;
+}
+
+.console-panel {
+  position: fixed; left: var(--pad); right: var(--pad);
+  /* Sit clear above the footer. The footer is ~44-56px tall
+     depending on platform; 64px leaves a gap so the panel never
+     overlaps the STOP / Clear Trace buttons. */
+  bottom: 64px;
+  max-height: 42vh;
+  background: #15181d;
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: 0 4px 24px rgba(0,0,0,0.7);
+  display: flex; flex-direction: column;
+  z-index: 30;
+}
+/* Without this, the `display:flex` above beats the [hidden]
+   attribute's implicit display:none -- so the X / toggle button
+   would set [hidden] but the panel would stay on screen. */
+.console-panel[hidden] { display: none; }
+.console-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 11px;
+}
+.console-title {
+  font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--dim);
+  flex: 1;
+}
+.console-toggle {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--dim); cursor: pointer;
+}
+.console-toggle input { accent-color: var(--accent); }
+.console-clear, .console-close {
+  background: transparent; border: 1px solid var(--edge);
+  color: var(--dim); border-radius: 3px;
+  padding: 2px 8px; cursor: pointer;
+  font-family: inherit; font-size: 11px;
+}
+.console-clear:active, .console-close:active {
+  background: var(--edge); color: var(--fg);
+}
+.console-list {
+  overflow-y: auto;
+  /* min-height:0 lets this flex child actually scroll instead of
+     expanding the panel past max-height. */
+  min-height: 0;
+  flex: 1;
+  padding: 4px 10px;
+  font-size: 11px; line-height: 1.45;
+}
+.console-empty { color: var(--dim); padding: 8px 0; text-align: center; }
+.console-row {
+  display: flex; gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid #20242b;
+}
+.console-row:last-child { border-bottom: none; }
+.console-row .lvl {
+  font-weight: 700; min-width: 48px; text-align: center;
+  border-radius: 3px; padding: 0 4px; align-self: flex-start;
+}
+.console-row .lvl.ERROR, .console-row .lvl.FATAL {
+  background: rgba(217,61,61,0.15); color: var(--danger);
+}
+.console-row .lvl.WARN { background: rgba(214,181,65,0.15); color: #d6b541; }
+.console-row .ts { color: var(--dim); min-width: 60px; }
+.console-row .src { color: var(--dim); }
+.console-row .body { flex: 1; word-break: break-word; }
+
+/* ------ Portrait fallback ------ */
+@media (orientation: portrait) {
+  #app {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr auto auto;
+  }
+  .cam      { grid-column: 1 / -1; grid-row: 1; min-height: 180px; }
+  .joy-pane { grid-column: 1; grid-row: 2; }
+  .arm-pane { grid-column: 2; grid-row: 2; }
+  .status   { grid-column: 1 / -1; grid-row: 4; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Left: joystick -->
+  <section class="joy-pane">
+    <div class="pane-label">Base</div>
+    <div class="joy-zone" id="joyZone">
+      <div class="joy-base" id="joyBase"></div>
+      <div class="joy-thumb" id="joyThumb"></div>
+    </div>
+    <div class="joy-mode">
+      <button id="modeTrans" class="on" data-mode="trans">Translate</button>
+      <button id="modeRot" data-mode="rot">Rotate</button>
+    </div>
+    <div class="speed-row">
+      <div class="lbl"><span>Speed</span><span class="val" id="baseSpeedVal">1.00x</span></div>
+      <input type="range" id="baseSpeed" min="0.1" max="2.0" step="0.05" value="1.0">
+    </div>
+  </section>
+
+  <!-- Center: camera + map overlay -->
+  <section class="cam">
+    <img id="stream" alt="" draggable="false">
+    <div class="map-wrap" id="mapWrap">
+      <canvas id="mapCanvas" class="map-canvas"></canvas>
+      <div class="map-overlay">
+        <span class="tag" id="mapTag">MAP</span>
+        <span class="hint" id="mapHint">tap to set goal · drag for heading</span>
+      </div>
+    </div>
+    <div class="cam-overlay">
+      <span class="tag" id="viewTag">COLOR</span>
+    </div>
+    <div class="cam-toggle">
+      <button id="viewColor" class="on">Color</button>
+      <button id="viewDepth">Depth</button>
+      <button id="viewMap">Map</button>
+    </div>
+  </section>
+
+  <!-- Right: arm -->
+  <section class="arm-pane">
+    <div class="pane-label">Arm</div>
+    <div class="arm-grid">
+      <div></div>
+      <button class="btn"      data-cmd="cart:z+">Z+<span class="sub">UP</span></button>
+      <div></div>
+
+      <button class="btn"      data-cmd="cart:y+">Y+<span class="sub">L</span></button>
+      <button class="btn"      data-cmd="cart:x+">X+<span class="sub">FWD</span></button>
+      <button class="btn"      data-cmd="cart:y-">Y-<span class="sub">R</span></button>
+
+      <div></div>
+      <button class="btn"      data-cmd="cart:x-">X-<span class="sub">BACK</span></button>
+      <div></div>
+
+      <div></div>
+      <button class="btn"      data-cmd="cart:z-">Z-<span class="sub">DN</span></button>
+      <div></div>
+    </div>
+    <!-- Per-joint controls. Press-and-hold like the Cartesian
+         buttons: arm_node's hold timer nudges the joint smoothly
+         while held, stopping on release. All four route through
+         arm_node's joint: / hold:joint: handlers, which clamp every
+         move to the configured joint limits -- so these controls
+         cannot drive a joint past its safe range.
+         Placed directly under the Cartesian pad so the two movement
+         control sets sit together, above the discrete action row. -->
+    <details class="joint-panel">
+      <summary>Per-joint control</summary>
+      <div class="joint-grid">
+        <span class="joint-label">Base</span>
+        <button class="btn jnt" data-cmd="joint:base-">&minus;</button>
+        <button class="btn jnt" data-cmd="joint:base+">+</button>
+
+        <span class="joint-label">Shoulder</span>
+        <button class="btn jnt" data-cmd="joint:shoulder-">&minus;</button>
+        <button class="btn jnt" data-cmd="joint:shoulder+">+</button>
+
+        <span class="joint-label">Elbow</span>
+        <button class="btn jnt" data-cmd="joint:elbow-">&minus;</button>
+        <button class="btn jnt" data-cmd="joint:elbow+">+</button>
+
+        <span class="joint-label">Hand</span>
+        <button class="btn jnt" data-cmd="joint:hand-">&minus;</button>
+        <button class="btn jnt" data-cmd="joint:hand+">+</button>
+      </div>
+    </details>
+
+    <div class="arm-foot">
+      <button class="btn grip" data-cmd="grip:open">Open</button>
+      <button class="btn grip" data-cmd="grip:close">Close</button>
+      <button class="btn home" data-cmd="home">Home</button>
+      <button class="btn danger" id="btnClearMap" title="Reset the SLAM map">Clear Map</button>
+    </div>
+    <div class="speed-row">
+      <div class="lbl"><span>Speed</span><span class="val" id="armSpeedVal">1.00x</span></div>
+      <input type="range" id="armSpeed" min="0.1" max="2.0" step="0.05" value="1.0">
+    </div>
+  </section>
+
+  <!-- Bottom: status -->
+  <footer class="status">
+    <div class="item">
+      <span class="dot" id="wsDot"></span>
+      <span class="k">Link</span>
+      <span class="v" id="wsState">connecting…</span>
+    </div>
+    <div class="item">
+      <span class="k">Twist</span>
+      <span class="v" id="twistRead">0.000, 0.000, 0.000</span>
+    </div>
+    <!-- Console toggle (left of nav controls). Lights up when there
+         are unread errors. Click toggles the slide-up log panel. -->
+    <button class="console-btn" id="btnConsole" title="Show console">
+      <span class="console-icon">!</span>
+      <span class="console-badge" id="consoleBadge" hidden>0</span>
+    </button>
+    <button class="goal-btn trace" id="btnClearTrace"
+            title="Clear the path-trace history">Clear Trace</button>
+    <div class="goal">
+      <span class="k">Nav</span>
+      <span class="pill idle" id="goalStatus">idle</span>
+      <button class="goal-btn stop" id="btnStop"
+              title="Emergency stop: latch motors at zero and cancel the Nav2 goal">STOP</button>
+      <button class="goal-btn resume" id="btnResume" hidden disabled
+              title="Resume from emergency stop (enabled once the Nav2 goal is confirmed cancelled)">Resume</button>
+    </div>
+  </footer>
+
+  <!-- Console slide-up panel. Hidden by default; toggled by btnConsole. -->
+  <div class="console-panel" id="consolePanel" hidden>
+    <div class="console-head">
+      <span class="console-title">Console</span>
+      <label class="console-toggle">
+        <input type="checkbox" id="consoleShowWarn"> show warnings
+      </label>
+      <button class="console-clear" id="btnConsoleClear">clear</button>
+      <button class="console-close" id="btnConsoleClose">✕</button>
+    </div>
+    <div class="console-list" id="consoleList">
+      <div class="console-empty">No errors yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // --------------------------------------------------------------- //
+  // Elements
+  // --------------------------------------------------------------- //
+  const stream    = document.getElementById('stream');
+  const viewTag   = document.getElementById('viewTag');
+  const btnColor  = document.getElementById('viewColor');
+  const btnDepth  = document.getElementById('viewDepth');
+  const btnMap    = document.getElementById('viewMap');
+  const joyZone   = document.getElementById('joyZone');
+  const joyBase   = document.getElementById('joyBase');
+  const joyThumb  = document.getElementById('joyThumb');
+  const btnTrans  = document.getElementById('modeTrans');
+  const btnRot    = document.getElementById('modeRot');
+  const wsDot     = document.getElementById('wsDot');
+  const wsState   = document.getElementById('wsState');
+  const twistRead = document.getElementById('twistRead');
+
+  // Map elements
+  const mapWrap   = document.getElementById('mapWrap');
+  const mapCanvas = document.getElementById('mapCanvas');
+  const mapTag    = document.getElementById('mapTag');
+
+  // Goal-status elements (in the footer). The button itself is
+  // resolved later (btnStop replaces the old btnCancelGoal).
+  const goalStatus    = document.getElementById('goalStatus');
+
+  // Speed sliders
+  const baseSpeed    = document.getElementById('baseSpeed');
+  const baseSpeedVal = document.getElementById('baseSpeedVal');
+  const armSpeed     = document.getElementById('armSpeed');
+  const armSpeedVal  = document.getElementById('armSpeedVal');
+
+  // --------------------------------------------------------------- //
+  // Camera stream / map view switcher
+  //
+  // Three views: color (MJPEG /stream?view=color), depth (/stream?view=
+  // depth, jet-colorized in the backend), and map (canvas drawn from
+  // /map.png + live pose pushed via WS). The map view freezes the
+  // MJPEG image to spare bandwidth.
+  // --------------------------------------------------------------- //
+  let currentView = 'color';
+
+  function setView(v) {
+    currentView = v;
+    if (v === 'map') {
+      mapWrap.classList.add('on');
+      stream.src = '';
+      viewTag.textContent = '';
+      requestMapImage();
+      drawMap();
+    } else {
+      mapWrap.classList.remove('on');
+      stream.src = `/stream?view=${v}&t=${Date.now()}`;
+      viewTag.textContent = v.toUpperCase();
+    }
+    btnColor.classList.toggle('on', v === 'color');
+    btnDepth.classList.toggle('on', v === 'depth');
+    btnMap  .classList.toggle('on', v === 'map');
+  }
+  btnColor.addEventListener('click', () => setView('color'));
+  btnDepth.addEventListener('click', () => setView('depth'));
+  btnMap  .addEventListener('click', () => setView('map'));
+  setView('color');
+
+  // --------------------------------------------------------------- //
+  // WebSocket
+  // --------------------------------------------------------------- //
+  let ws = null;
+  let wsOpen = false;
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.addEventListener('open',  () => {
+      wsOpen = true;
+      wsDot.classList.add('ok'); wsDot.classList.remove('err');
+      wsState.textContent = 'connected';
+    });
+    ws.addEventListener('close', () => {
+      wsOpen = false;
+      wsDot.classList.add('err'); wsDot.classList.remove('ok');
+      wsState.textContent = 'disconnected';
+      setTimeout(connect, 1000);
+    });
+    ws.addEventListener('error', () => {
+      wsDot.classList.add('err'); wsDot.classList.remove('ok');
+    });
+    ws.addEventListener('message', (ev) => {
+      try {
+        const m = JSON.parse(ev.data);
+        if (m.t === 'map_update') {
+          mapMeta = m.meta;
+          requestMapImage();
+          if (currentView === 'map') drawMap();
+        } else if (m.t === 'pose_update') {
+          robotPose = m.pose;
+          // Append to path trace (subject to the keep-spacing rule
+          // in pushTracePoint so we don't grow a polyline at 30 Hz).
+          pushTracePoint(m.pose);
+          if (currentView === 'map') drawMap();
+        } else if (m.t === 'log') {
+          consoleAppend(m.entry);
+        } else if (m.t === 'log_snapshot') {
+          // Server-sent replay of recent buffer. We don't trigger
+          // "unread error" indicator from a snapshot -- only from
+          // live entries received after this point.
+          for (const e of (m.entries || [])) consoleAppend(e, /*fromSnapshot=*/true);
+        } else if (m.t === 'estop') {
+          // Emergency-stop state: drives STOP/Resume button visibility.
+          applyEstopState(m.state);
+        }
+      } catch (e) { /* non-JSON ping, ignore */ }
+    });
+  }
+  connect();
+
+  function send(obj) {
+    if (!wsOpen) return;
+    try { ws.send(JSON.stringify(obj)); } catch (e) {}
+  }
+
+  // --------------------------------------------------------------- //
+  // Joystick
+  //
+  // Continuous output while pressed, zeroed on release. Normalised
+  // to [-1,1] on each axis. Two modes:
+  //   trans: y axis -> vx, x axis -> vy (strafe)
+  //   rot:   y axis -> vx, x axis -> wz
+  //
+  // The hybrid trans mode is what feels natural on a mecanum base:
+  // push forward = go forward, push sideways = strafe sideways. In
+  // rot mode the x axis becomes a steering wheel.
+  // --------------------------------------------------------------- //
+  let mode = 'trans';
+  btnTrans.addEventListener('click', () => {
+    mode = 'trans';
+    btnTrans.classList.add('on'); btnRot.classList.remove('on');
+  });
+  btnRot.addEventListener('click', () => {
+    mode = 'rot';
+    btnRot.classList.add('on'); btnTrans.classList.remove('on');
+  });
+
+  let joyActive = false;
+  let joyCenter = { x: 0, y: 0 };
+  let joyRadius = 60;      // px — recomputed on touch
+  let joyVec = { x: 0, y: 0 };
+
+  function layoutJoy() {
+    const rect = joyZone.getBoundingClientRect();
+    joyCenter.x = rect.width  / 2;
+    joyCenter.y = rect.height / 2;
+    joyRadius = Math.min(rect.width, rect.height) / 2 - 34;
+    // Base ring
+    const baseSize = parseFloat(getComputedStyle(joyBase).width);
+    joyBase.style.left = (joyCenter.x - baseSize/2) + 'px';
+    joyBase.style.top  = (joyCenter.y - baseSize/2) + 'px';
+    // Thumb default position
+    resetThumb();
+  }
+  function resetThumb() {
+    const tSize = parseFloat(getComputedStyle(joyThumb).width);
+    joyThumb.style.left = (joyCenter.x - tSize/2) + 'px';
+    joyThumb.style.top  = (joyCenter.y - tSize/2) + 'px';
+    joyThumb.classList.remove('active');
+  }
+  function moveThumb(dx, dy) {
+    const mag = Math.hypot(dx, dy);
+    if (mag > joyRadius) { dx = dx * joyRadius / mag; dy = dy * joyRadius / mag; }
+    const tSize = parseFloat(getComputedStyle(joyThumb).width);
+    joyThumb.style.left = (joyCenter.x + dx - tSize/2) + 'px';
+    joyThumb.style.top  = (joyCenter.y + dy - tSize/2) + 'px';
+    joyVec.x =  dx / joyRadius;
+    joyVec.y = -dy / joyRadius;    // screen y is down; we want up = +
+  }
+
+  function joyStart(ev) {
+    joyActive = true;
+    joyThumb.classList.add('active');
+    joyUpdate(ev);
+  }
+  function joyUpdate(ev) {
+    if (!joyActive) return;
+    ev.preventDefault();
+    const p = (ev.touches && ev.touches[0]) || ev;
+    const rect = joyZone.getBoundingClientRect();
+    const dx = p.clientX - rect.left - joyCenter.x;
+    const dy = p.clientY - rect.top  - joyCenter.y;
+    moveThumb(dx, dy);
+  }
+  function joyEnd() {
+    joyActive = false;
+    joyVec.x = 0; joyVec.y = 0;
+    resetThumb();
+  }
+
+  joyZone.addEventListener('touchstart', joyStart, { passive: false });
+  joyZone.addEventListener('touchmove',  joyUpdate, { passive: false });
+  joyZone.addEventListener('touchend',   joyEnd);
+  joyZone.addEventListener('touchcancel', joyEnd);
+  // Desktop testing
+  joyZone.addEventListener('mousedown', joyStart);
+  window.addEventListener('mousemove', joyUpdate);
+  window.addEventListener('mouseup', joyEnd);
+
+  window.addEventListener('resize', layoutJoy);
+  // Defer until layout settles
+  requestAnimationFrame(layoutJoy);
+
+  // Publish Twist at a steady rate. Sending only on change is risky:
+  // if a message is lost the robot holds velocity until timeout. A
+  // 20 Hz repeat means worst-case missed command is a 50 ms stutter
+  // and the control_node's 0.5 s watchdog catches total dropouts.
+  // Publish Twist at a steady rate, but ONLY while the joystick is
+  // actively engaged. When the stick is at rest we send nothing.
+  //
+  // Sending zeros constantly at 20 Hz (the original behaviour) floods
+  // the WebSocket with ~1 KB/sec of useless traffic and forces the
+  // aiohttp event loop to wake up 20 times per second — which starves
+  // arm commands of loop time and makes them feel jerky. Instead we
+  // send a burst of zeros ONCE on release (so the base stops if it
+  // was moving) and nothing more until the user touches the joystick
+  // again. The control_node watchdog provides the safety net.
+  const TWIST_HZ = 20;
+  let twistPrevActive = false;
+  setInterval(() => {
+    let vx, vy, wz;
+    if (mode === 'trans') {
+      vx = joyVec.y;
+      vy = joyVec.x * -1;    // push right = strafe right (cmd_vel -y)
+      wz = 0;
+    } else {
+      vx = joyVec.y;
+      vy = 0;
+      wz = joyVec.x * -1;    // push right = spin right (cmd_vel -wz)
+    }
+    const active = joyActive || vx !== 0 || vy !== 0 || wz !== 0;
+    if (active) {
+      send({ t: 'twist', vx, vy, wz });
+      twistPrevActive = true;
+    } else if (twistPrevActive) {
+      // Release edge: send one final zero so the base stops immediately
+      // rather than waiting for the watchdog.
+      send({ t: 'twist', vx: 0, vy: 0, wz: 0 });
+      twistPrevActive = false;
+    }
+    twistRead.textContent =
+      `${vx.toFixed(2)}, ${vy.toFixed(2)}, ${wz.toFixed(2)}`;
+  }, 1000 / TWIST_HZ);
+
+  // --------------------------------------------------------------- //
+
+  // --------------------------------------------------------------- //
+  // Arm buttons (hold / release protocol)
+  //
+  // Cartesian buttons (cart:x+, cart:y-, ...) use a HOLD / RELEASE
+  // pattern: touchstart sends {cmd: 'hold:x+'} once, touchend sends
+  // {cmd: 'hold:stop'} once. The arm_node runs an internal 20 Hz timer
+  // that nudges xyzt smoothly while a hold is active. This avoids the
+  // stop-and-go stutter you get from sending discrete step commands:
+  // the arm is always chasing a moving target, never reaching it and
+  // pausing before the next command arrives.
+  //
+  // Non-cart buttons (home, grip:open/close) are one-shot pulses
+  // on touchstart.
+  // --------------------------------------------------------------- //
+
+  function armSend(cmd) {
+    send({ t: 'arm', cmd });
+  }
+
+  document.querySelectorAll('.btn').forEach(btn => {
+    const cmd = btn.dataset.cmd;
+    if (!cmd) return;
+
+    // Cartesian and per-joint buttons both use the HOLD / RELEASE
+    // protocol: press sends a "hold:..." command, release sends
+    // "hold:stop". arm_node's internal hold timer then nudges
+    // smoothly while held. grip/home are discrete one-shot pulses.
+    const isCart  = cmd.startsWith('cart:');
+    const isJoint = cmd.startsWith('joint:');
+    // Press message: "cart:x+" -> "hold:x+", "joint:shoulder+" ->
+    // "hold:joint:shoulder+". One-shot buttons send cmd as-is.
+    let holdCmd = cmd;
+    if (isCart)  holdCmd = 'hold:' + cmd.slice(5);
+    if (isJoint) holdCmd = 'hold:' + cmd;          // hold:joint:<name><sign>
+
+    const start = (ev) => {
+      ev.preventDefault();
+      btn.classList.add('active');
+      if (isCart || isJoint) {
+        armSend(holdCmd);
+      } else {
+        armSend(cmd);
+      }
+    };
+    const end = () => {
+      btn.classList.remove('active');
+      if (isCart || isJoint) {
+        armSend('hold:stop');
+      }
+    };
+
+    btn.addEventListener('touchstart', start, { passive: false });
+    btn.addEventListener('touchend',   end);
+    btn.addEventListener('touchcancel', end);
+    // Mouse fallback for desktop testing
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('mouseup',   end);
+    btn.addEventListener('mouseleave', end);
+  });
+
+  // --------------------------------------------------------------- //
+  // Speed sliders
+  //
+  // Base slider: publishes {t:'base_speed', value:N}. web_node converts
+  // to std_msgs/Float32 on /base/speed; control_node multiplies every
+  // incoming Twist by it.
+  //
+  // Arm slider: publishes {t:'arm', cmd:'speed:N'}. arm_node clamps to
+  // [0.1, 2.0] and multiplies the hold-tick step by it.
+  //
+  // Both fire on 'input' (every drag tick) so the feel updates live.
+  // --------------------------------------------------------------- //
+  function fmtSpeed(v) { return (+v).toFixed(2) + 'x'; }
+
+  baseSpeed.addEventListener('input', () => {
+    const v = parseFloat(baseSpeed.value);
+    baseSpeedVal.textContent = fmtSpeed(v);
+    send({ t: 'base_speed', value: v });
+  });
+  armSpeed.addEventListener('input', () => {
+    const v = parseFloat(armSpeed.value);
+    armSpeedVal.textContent = fmtSpeed(v);
+    armSend('speed:' + v.toFixed(2));
+  });
+
+  // --------------------------------------------------------------- //
+  // Map view: rendering, robot pose overlay, tap-to-set-goal
+  //
+  // Coordinate systems:
+  //   Map frame  (metres, ROS REP-105):
+  //     x increases right, y increases up. The OccupancyGrid origin
+  //     is the world-frame pose of cell (0, 0).
+  //   PNG image  (pixels, fetched from /map.png):
+  //     Already y-flipped on the server so canvas y-down matches
+  //     map y-down. So image (px, py) corresponds to map cell
+  //     (px, h - 1 - py) and that cell to map metres
+  //     (origin_x + (px + 0.5) * res, origin_y + ((h - 1 - py) + 0.5) * res).
+  //   Canvas:
+  //     We draw the PNG with letterboxing into the canvas. A single
+  //     `viewport` object tracks the affine: canvas (cx, cy) =
+  //     viewport.tx + viewport.scale * px (image px). Inverse is used
+  //     to map taps back to image px, then to map metres.
+  //
+  // Tap-to-set-goal:
+  //   - touchstart/mousedown captures (cx0, cy0).
+  //   - touchend/mouseup at (cx1, cy1).
+  //   - x, y come from mapping (cx0, cy0) to map metres.
+  //   - yaw comes from the drag vector (cx1 - cx0, cy1 - cy0); a tap
+  //     with no movement leaves yaw at the robot's current heading
+  //     so the robot doesn't pre-rotate at the goal.
+  // --------------------------------------------------------------- //
+
+  let mapMeta = null;       // {res, origin_x, origin_y, w, h, stamp}
+  let mapImg  = null;       // <Image> (drawable) of /map.png
+  let mapImgRev = 0;        // bumps each fetch so stale loads can be ignored
+  let robotPose = null;     // {x, y, yaw} in map frame
+  const viewport = { tx: 0, ty: 0, scale: 1 };
+
+  // -------------------------------------------------------------- //
+  // Active goal + path trace.
+  //
+  //   activeGoal: the most recent goal we sent (drawn as a flag).
+  //               Cleared when within xy tolerance OR on STOP.
+  //               (No action-status feedback yet -- we approximate
+  //               "arrived" with a simple distance threshold against
+  //               the robot's current pose. Wire to NavigateToPose
+  //               status later for an exact end-of-goal event.)
+  //
+  //   pathTrace: array of {x, y} in map frame, sampled from
+  //              pose_update.  Capped at MAX_TRACE_POINTS; drops
+  //              oldest when full. Persistent across goals; user
+  //              clears it via the Clear Trace button.
+  // -------------------------------------------------------------- //
+  let activeGoal = null;          // {x, y, yaw}
+  const ARRIVED_RADIUS_M = 0.20;  // matches Nav2's xy_goal_tolerance
+  const pathTrace = [];
+  const MAX_TRACE_POINTS = 2000;  // ~100 m of 5 cm-spaced samples
+  const MIN_TRACE_SPACING_M = 0.05;
+
+  function pushTracePoint(pose) {
+    // Skip duplicates -- only add if we've moved at least
+    // MIN_TRACE_SPACING_M from the previous trace point. Otherwise
+    // standing still at 30 Hz fills the buffer with 0-length
+    // segments.
+    const last = pathTrace[pathTrace.length - 1];
+    if (last) {
+      const dx = pose.x - last.x;
+      const dy = pose.y - last.y;
+      if (dx * dx + dy * dy < MIN_TRACE_SPACING_M * MIN_TRACE_SPACING_M) {
+        return;
+      }
+    }
+    pathTrace.push({ x: pose.x, y: pose.y });
+    if (pathTrace.length > MAX_TRACE_POINTS) {
+      pathTrace.shift();
+    }
+    // Check "arrived at goal" using just the current pose. Once
+    // within radius, drop the goal marker (path trace stays).
+    if (activeGoal) {
+      const dx = pose.x - activeGoal.x;
+      const dy = pose.y - activeGoal.y;
+      if (dx * dx + dy * dy < ARRIVED_RADIUS_M * ARRIVED_RADIUS_M) {
+        activeGoal = null;
+        setGoalStatus('idle');
+      }
+    }
+  }
+
+  function requestMapImage() {
+    const img = new Image();
+    const myRev = ++mapImgRev;
+    img.onload = () => {
+      // Drop if a newer fetch superseded us.
+      if (myRev !== mapImgRev) return;
+      mapImg = img;
+      if (currentView === 'map') drawMap();
+    };
+    // Cache-bust with the WS-supplied stamp (or wall time if none yet).
+    const t = mapMeta ? mapMeta.stamp : Date.now() / 1000;
+    img.src = `/map.png?t=${t}`;
+  }
+
+  function fitCanvas() {
+    // Match canvas backing-store size to its CSS box, accounting
+    // for devicePixelRatio so the map is sharp on retina displays.
+    const rect = mapCanvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    mapCanvas.width  = Math.max(1, Math.floor(rect.width  * dpr));
+    mapCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  }
+
+  function drawMap() {
+    if (!mapWrap.classList.contains('on')) return;
+    fitCanvas();
+    const ctx = mapCanvas.getContext('2d');
+    const W = mapCanvas.width, H = mapCanvas.height;
+    ctx.fillStyle = '#1a1d22';
+    ctx.fillRect(0, 0, W, H);
+
+    if (!mapImg || !mapMeta) {
+      ctx.fillStyle = '#7a828b';
+      ctx.font = '14px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('waiting for map…', W/2, H/2);
+      return;
+    }
+
+    // Robot-centered viewport: compute a fixed scale (px per map
+    // cell) and translate the viewport so that the robot pose is
+    // at canvas centre. Falls back to letterbox-fit until the
+    // first /odom arrives so the operator sees the whole map at
+    // startup.
+    const iw = mapImg.naturalWidth, ih = mapImg.naturalHeight;
+    if (iw === 0 || ih === 0) return;
+
+    // Fixed cells-per-screen target. With a 5 cm cell (the
+    // resolution we configure for SLAM), this gives ~6 m of map
+    // in the smaller canvas dimension regardless of orientation.
+    const CELLS_VISIBLE = 120;          // i.e. 6 m at 5 cm/cell
+    const fitScale     = Math.min(W, H) / CELLS_VISIBLE;
+    const followScale  = Math.max(1, fitScale);   // never shrink below 1 px/cell
+
+    let scale, tx, ty;
+    if (robotPose) {
+      // Canvas-centred on the robot.
+      scale = followScale;
+      // Convert robot's map-frame pose to image-pixel coords.
+      // (mapToCanvas inverse, partially.) The map image was
+      // emitted with y flipped on the server; we mirror that.
+      const robot_ix = (robotPose.x - mapMeta.origin_x) / mapMeta.res;
+      const robot_iy = ih - (robotPose.y - mapMeta.origin_y) / mapMeta.res;
+      tx = W / 2 - robot_ix * scale;
+      ty = H / 2 - robot_iy * scale;
+    } else {
+      // No pose yet: letterbox-fit so the whole map is visible.
+      scale = Math.min(W / iw, H / ih);
+      const dw = iw * scale, dh = ih * scale;
+      tx = (W - dw) / 2; ty = (H - dh) / 2;
+    }
+    viewport.scale = scale; viewport.tx = tx; viewport.ty = ty;
+
+    ctx.imageSmoothingEnabled = false;   // crisp grid cells
+    ctx.drawImage(mapImg, tx, ty, iw * scale, ih * scale);
+
+    // Path trace (persistent polyline). Drawn under the robot
+    // marker so the triangle stays clearly visible at the head of
+    // the line.
+    if (pathTrace.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(51, 194, 168, 0.65)';   // teal, semi-transparent
+      ctx.lineWidth = Math.max(2, Math.min(W, H) / 200);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < pathTrace.length; i++) {
+        const [px, py] = mapToCanvas(pathTrace[i].x, pathTrace[i].y);
+        if (i === 0) ctx.moveTo(px, py);
+        else         ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Active goal marker (flag) -- a vertical pole with a triangle
+    // flag. Drawn under the robot triangle so the robot visual
+    // wins when they overlap.
+    if (activeGoal) {
+      const [gx, gy] = mapToCanvas(activeGoal.x, activeGoal.y);
+      const size = Math.max(10, Math.min(W, H) / 50);
+      ctx.save();
+      // Vertical pole
+      ctx.strokeStyle = '#33c2a8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx, gy - size);
+      ctx.stroke();
+      // Triangle flag
+      ctx.fillStyle = '#33c2a8';
+      ctx.beginPath();
+      ctx.moveTo(gx,          gy - size);
+      ctx.lineTo(gx + size * 0.8, gy - size * 0.8);
+      ctx.lineTo(gx,          gy - size * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      // Goal anchor dot
+      ctx.beginPath();
+      ctx.arc(gx, gy, Math.max(3, size / 6), 0, Math.PI * 2);
+      ctx.fill();
+      // Heading indicator (if user set yaw via drag)
+      if (typeof activeGoal.yaw === 'number') {
+        const len = size * 1.5;
+        ctx.translate(gx, gy);
+        // rotate(-yaw): see the robot triangle comment for the
+        // full derivation (Y-mirrored canvas -> phi = -theta).
+        ctx.rotate(-activeGoal.yaw);
+        ctx.strokeStyle = 'rgba(51, 194, 168, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(len, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Robot pose marker (filled triangle pointing along yaw).
+    if (robotPose) {
+      const [px, py] = mapToCanvas(robotPose.x, robotPose.y);
+      const size = Math.max(8, Math.min(W, H) / 60);
+      ctx.save();
+      ctx.translate(px, py);
+      // Yaw sign derivation: mapToCanvas preserves X and MIRRORS Y
+      // (np.flipud on the server + iy = h - cell_y). A map-frame
+      // heading theta has direction (cos t, sin t); on the
+      // Y-mirrored canvas that vector is (cos t, -sin t). Canvas
+      // rotate(phi) sends local +X to (cos phi, sin phi) in canvas
+      // pixels. Setting those equal gives phi = -theta. So the
+      // triangle is drawn with rotate(-yaw). (Verified on-robot:
+      // +yaw points the triangle 180 deg wrong.)
+      ctx.rotate(-robotPose.yaw);
+      ctx.fillStyle = '#d17a22';
+      ctx.beginPath();
+      ctx.moveTo( size,        0);
+      ctx.lineTo(-size *  0.6,  size * 0.7);
+      ctx.lineTo(-size *  0.6, -size * 0.7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = Math.max(1, size / 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pending goal preview (drawn while the user is dragging,
+    // BEFORE the goal is sent -- distinct from the activeGoal flag).
+    if (pendingGoal) {
+      const [gx, gy] = mapToCanvas(pendingGoal.x, pendingGoal.y);
+      ctx.save();
+      ctx.fillStyle = 'rgba(51, 194, 168, 0.6)';
+      ctx.beginPath();
+      ctx.arc(gx, gy, Math.max(6, Math.min(W, H) / 100), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Heading arrow if the user has dragged enough.
+      if (typeof pendingGoal.yaw === 'number') {
+        const len = Math.max(20, Math.min(W, H) / 20);
+        ctx.translate(gx, gy);
+        // rotate(-yaw): Y-mirrored canvas -> phi = -theta. See the
+        // robot triangle comment for the full derivation.
+        ctx.rotate(-pendingGoal.yaw);
+        ctx.strokeStyle = '#33c2a8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(len, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // (canvas px) <-> (image px) -> (map metres)
+  function canvasToMap(cx, cy) {
+    if (!mapMeta) return [0, 0];
+    const ix = (cx - viewport.tx) / viewport.scale;
+    const iy = (cy - viewport.ty) / viewport.scale;
+    // Server flipped the image vertically before encoding, so:
+    //   image y top    == map y maximum
+    //   image y bottom == map y minimum
+    // Cell (ix, mh - 1 - iy_from_top_in_native) was the original.
+    // We're already drawing the flipped image, so:
+    //   map_px_x = ix
+    //   map_px_y_from_bottom = h - iy
+    const cell_x = ix;                              // 0..w
+    const cell_y_from_bottom = (mapMeta.h) - iy;    // 0..h, increases up
+    const x_m = mapMeta.origin_x + cell_x * mapMeta.res;
+    const y_m = mapMeta.origin_y + cell_y_from_bottom * mapMeta.res;
+    return [x_m, y_m];
+  }
+  function mapToCanvas(x_m, y_m) {
+    if (!mapMeta) return [0, 0];
+    const cell_x = (x_m - mapMeta.origin_x) / mapMeta.res;
+    const cell_y_from_bottom = (y_m - mapMeta.origin_y) / mapMeta.res;
+    const ix = cell_x;
+    const iy = mapMeta.h - cell_y_from_bottom;
+    return [
+      viewport.tx + ix * viewport.scale,
+      viewport.ty + iy * viewport.scale,
+    ];
+  }
+
+  // ----- Tap / drag handling on the map canvas -----
+  // We capture pointer events ourselves so iOS doesn't generate
+  // synthetic mouse events 300ms later.
+  let pendingGoal = null;   // {x, y, yaw?}  while drag in progress
+  const dragMinPx = 14;     // ignore tiny finger jitter as "drag"
+
+  function onPointerStart(ev) {
+    if (currentView !== 'map' || !mapMeta) return;
+    ev.preventDefault();
+    const rect = mapCanvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const t = (ev.touches ? ev.touches[0] : ev);
+    const cx = (t.clientX - rect.left) * dpr;
+    const cy = (t.clientY - rect.top)  * dpr;
+    const [x, y] = canvasToMap(cx, cy);
+    pendingGoal = { x, y, _cx: cx, _cy: cy };
+    drawMap();
+  }
+  function onPointerMove(ev) {
+    if (!pendingGoal) return;
+    ev.preventDefault();
+    const rect = mapCanvas.getBoundingClientRect();
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const t = (ev.touches ? ev.touches[0] : ev);
+    const cx = (t.clientX - rect.left) * dpr;
+    const cy = (t.clientY - rect.top)  * dpr;
+    const dx = cx - pendingGoal._cx;
+    const dy = cy - pendingGoal._cy;
+    if (Math.hypot(dx, dy) >= dragMinPx) {
+      // Canvas y is down; map y is up. atan2 flips accordingly.
+      pendingGoal.yaw = Math.atan2(-dy, dx);
+    }
+    drawMap();
+  }
+  function onPointerEnd(ev) {
+    if (!pendingGoal) return;
+    ev.preventDefault();
+    const goal = pendingGoal;
+    pendingGoal = null;
+    // If the user just tapped (no drag), inherit the robot's current
+    // heading so we don't force a pre-rotation at the destination.
+    let yaw = goal.yaw;
+    if (typeof yaw !== 'number' && robotPose) yaw = robotPose.yaw;
+    if (typeof yaw !== 'number') yaw = 0;
+    send({ t: 'goal', x: goal.x, y: goal.y, yaw, frame_id: 'map' });
+    // Persist the active goal so we can keep the flag on the map
+    // until arrival (detected in pushTracePoint via distance check)
+    // or STOP.
+    activeGoal = { x: goal.x, y: goal.y, yaw: yaw };
+    setGoalStatus('set');
+    drawMap();
+  }
+  // Touch
+  mapCanvas.addEventListener('touchstart',  onPointerStart, { passive: false });
+  mapCanvas.addEventListener('touchmove',   onPointerMove,  { passive: false });
+  mapCanvas.addEventListener('touchend',    onPointerEnd,   { passive: false });
+  mapCanvas.addEventListener('touchcancel', () => { pendingGoal = null; drawMap(); });
+  // Mouse (desktop fallback)
+  mapCanvas.addEventListener('mousedown', onPointerStart);
+  window.addEventListener('mousemove', onPointerMove);
+  window.addEventListener('mouseup',   onPointerEnd);
+
+  // Re-fit on viewport changes.
+  window.addEventListener('resize',           () => drawMap());
+  window.addEventListener('orientationchange',() => drawMap());
+
+  // ----- Goal status pill / STOP button -----
+  function setGoalStatus(state) {
+    const text = state.toUpperCase();
+    goalStatus.textContent = text;
+    goalStatus.classList.remove('idle', 'set');
+    goalStatus.classList.add(state === 'set' ? 'set' : 'idle');
+  }
+  setGoalStatus('idle');
+
+  const btnStop = document.getElementById('btnStop');
+  const btnResume = document.getElementById('btnResume');
+
+  btnStop.addEventListener('click', () => {
+    // Emergency stop: server latches the motors at zero via /estop
+    // (independent of Nav2) and cancels the Nav2 goal. The robot
+    // stays stopped until Resume. The estop-state message from the
+    // server drives the button visibility below.
+    send({ t: 'stop' });
+    activeGoal = null;
+    setGoalStatus('idle');
+    drawMap();
+  });
+
+  btnResume.addEventListener('click', () => {
+    // Only meaningful once enabled (server confirmed the Nav2 goal
+    // is terminal). Lifts the /estop latch server-side.
+    send({ t: 'resume' });
+  });
+
+  // estop state machine, driven by {t:'estop'} from the server:
+  //   'idle'     -- normal: show STOP, hide Resume
+  //   'stopping' -- stopped, goal cancel in flight: show Resume,
+  //                 ENABLED but labelled "Retry Cancel" -- pressing
+  //                 it re-sends the cancel (the latch stays on; it
+  //                 will not lift until the goal is confirmed dead)
+  //   'stopped'  -- stopped, goal confirmed terminal: Resume enabled
+  //                 and labelled "Resume" -- pressing it lifts the latch
+  function applyEstopState(state) {
+    if (state === 'idle') {
+      btnStop.hidden = false;
+      btnResume.hidden = true;
+      btnResume.disabled = true;
+    } else if (state === 'stopping') {
+      btnStop.hidden = true;
+      btnResume.hidden = false;
+      btnResume.disabled = false;          // clickable: re-sends cancel
+      btnResume.textContent = 'Retry Cancel';
+      btnResume.classList.add('pending');
+      btnResume.title = 'Nav2 goal not yet confirmed cancelled. '
+        + 'Tap to re-send the cancel; Resume unlocks once the goal clears.';
+    } else if (state === 'stopped') {
+      btnStop.hidden = true;
+      btnResume.hidden = false;
+      btnResume.disabled = false;
+      btnResume.textContent = 'Resume';
+      btnResume.classList.remove('pending');
+      btnResume.title = 'Nav2 goal confirmed cancelled -- safe to resume.';
+    }
+  }
+  applyEstopState('idle');
+
+  // ----- Clear-trace button -----
+  const btnClearTrace = document.getElementById('btnClearTrace');
+  btnClearTrace.addEventListener('click', () => {
+    pathTrace.length = 0;
+    drawMap();
+  });
+
+  // ----- Clear-map button (was "Release") -----
+  const btnClearMap = document.getElementById('btnClearMap');
+  btnClearMap.addEventListener('click', () => {
+    // Confirm: this wipes ALL accumulated SLAM data. A second tap
+    // within 2s commits; otherwise it's just a "are you sure".
+    if (!btnClearMap.dataset.armed) {
+      btnClearMap.dataset.armed = '1';
+      btnClearMap.textContent = 'Tap to confirm';
+      setTimeout(() => {
+        delete btnClearMap.dataset.armed;
+        btnClearMap.textContent = 'Clear Map';
+      }, 2000);
+      return;
+    }
+    delete btnClearMap.dataset.armed;
+    btnClearMap.textContent = 'Clear Map';
+    send({ t: 'clear_map' });
+    // Local cleanup: trace and active goal are tied to the old
+    // map frame, so we clear them too.
+    pathTrace.length = 0;
+    activeGoal = null;
+    setGoalStatus('idle');
+    drawMap();
+  });
+
+  // --------------------------------------------------------------- //
+  // Console (error log panel)
+  // --------------------------------------------------------------- //
+  const btnConsole       = document.getElementById('btnConsole');
+  const consolePanel     = document.getElementById('consolePanel');
+  const consoleList      = document.getElementById('consoleList');
+  const consoleBadge     = document.getElementById('consoleBadge');
+  const consoleShowWarn  = document.getElementById('consoleShowWarn');
+  const btnConsoleClose  = document.getElementById('btnConsoleClose');
+  const btnConsoleClear  = document.getElementById('btnConsoleClear');
+
+  // Rolling buffer of accumulated entries. We re-render the visible
+  // list on each filter change.
+  const consoleEntries = [];
+  const MAX_CONSOLE = 300;
+  let unreadErrors = 0;
+  let unreadWarns  = 0;
+
+  function consoleAppend(entry, fromSnapshot) {
+    consoleEntries.push(entry);
+    if (consoleEntries.length > MAX_CONSOLE) {
+      consoleEntries.shift();
+    }
+    // Light up the icon ONLY for live entries, not snapshot replays.
+    // Snapshot replays repopulate the buffer for a freshly-loaded
+    // page; we don't want the icon to be red on every reload.
+    if (!fromSnapshot && consolePanel.hidden) {
+      if (entry.level === 'ERROR' || entry.level === 'FATAL') {
+        unreadErrors++;
+      } else if (entry.level === 'WARN' && consoleShowWarn.checked) {
+        // WARN entries only raise an unread notification when the
+        // user has opted into seeing warnings. With the toggle off,
+        // WARNs are still buffered (so they appear if the user later
+        // enables the toggle) but they do NOT light up the icon.
+        unreadWarns++;
+      }
+      updateConsoleBadge();
+    }
+    renderConsole();
+  }
+
+  function updateConsoleBadge() {
+    if (unreadErrors > 0) {
+      btnConsole.classList.add('has-errors');
+      btnConsole.classList.remove('has-warns');
+      consoleBadge.hidden = false;
+      consoleBadge.textContent = unreadErrors;
+    } else if (unreadWarns > 0) {
+      btnConsole.classList.remove('has-errors');
+      btnConsole.classList.add('has-warns');
+      consoleBadge.hidden = false;
+      consoleBadge.textContent = unreadWarns;
+    } else {
+      btnConsole.classList.remove('has-errors', 'has-warns');
+      consoleBadge.hidden = true;
+    }
+  }
+
+  function fmtTs(ms) {
+    const d = new Date(ms);
+    // HH:MM:SS in 24h
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function renderConsole() {
+    const showWarn = consoleShowWarn.checked;
+    // Filter and reverse so newest is on top.
+    const visible = [];
+    for (let i = consoleEntries.length - 1; i >= 0; i--) {
+      const e = consoleEntries[i];
+      if (e.level === 'WARN' && !showWarn) continue;
+      visible.push(e);
+      if (visible.length >= 100) break;   // cap rendered rows
+    }
+    while (consoleList.firstChild) consoleList.removeChild(consoleList.firstChild);
+    if (visible.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'console-empty';
+      empty.textContent = showWarn
+        ? 'No errors or warnings yet.'
+        : 'No errors yet. Toggle warnings to see WARN-level messages.';
+      consoleList.appendChild(empty);
+      return;
+    }
+    for (const e of visible) {
+      const row = document.createElement('div');
+      row.className = 'console-row';
+      const lvl = document.createElement('span');
+      lvl.className = 'lvl ' + e.level;
+      lvl.textContent = e.level;
+      const ts = document.createElement('span');
+      ts.className = 'ts';
+      ts.textContent = fmtTs(e.ts_ms);
+      const src = document.createElement('span');
+      src.className = 'src';
+      src.textContent = e.name;
+      const body = document.createElement('span');
+      body.className = 'body';
+      body.textContent = e.msg;
+      row.appendChild(lvl);
+      row.appendChild(ts);
+      row.appendChild(src);
+      row.appendChild(body);
+      consoleList.appendChild(row);
+    }
+  }
+
+  btnConsole.addEventListener('click', () => {
+    if (consolePanel.hidden) {
+      consolePanel.hidden = false;
+      // Mark all as read.
+      unreadErrors = 0; unreadWarns = 0;
+      updateConsoleBadge();
+      renderConsole();
+    } else {
+      consolePanel.hidden = true;
+    }
+  });
+  btnConsoleClose.addEventListener('click', () => {
+    consolePanel.hidden = true;
+  });
+  btnConsoleClear.addEventListener('click', () => {
+    consoleEntries.length = 0;
+    unreadErrors = 0; unreadWarns = 0;
+    updateConsoleBadge();
+    renderConsole();
+  });
+  consoleShowWarn.addEventListener('change', () => {
+    if (!consoleShowWarn.checked) {
+      // Turning warnings OFF clears any warn-only notification --
+      // the user has explicitly said they don't want to see them.
+      unreadWarns = 0;
+      updateConsoleBadge();
+    }
+    // (Turning warnings ON does not retroactively raise a
+    // notification for WARNs that arrived while it was off; the
+    // user is about to look at the panel anyway. The entries are
+    // still in the buffer and render immediately.)
+    renderConsole();
+  });
+  renderConsole();
+
+  // --------------------------------------------------------------- //
+  // Prevent the pinch-zoom / double-tap zoom / text selection that
+  // mobile Safari loves to inflict on control UIs.
+  document.addEventListener('gesturestart',  (e) => e.preventDefault());
+  document.addEventListener('dblclick',      (e) => e.preventDefault());
+
+})();
+</script>
+</body>
+</html>

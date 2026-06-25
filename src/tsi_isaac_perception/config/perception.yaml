@@ -1,0 +1,50 @@
+tsi_isaac_camera:
+  ros__parameters:
+    # ---- L515 stream config ----
+    # Required setup on Jetson Orin Nano + JetPack 6:
+    #  1. Install jetsonhacks-patched uvcvideo (see README)
+    #  2. librealsense built with FORCE_RSUSB_BACKEND=OFF (V4L2)
+    #  3. RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+    width:  640
+    height: 480
+    fps:    30
+
+    # Per-stream overrides (0 = use shared default above).
+    color_width:  640
+    color_height: 480
+    color_fps:    30
+    depth_width:  640
+    depth_height: 480
+    depth_fps:    30
+
+    # Stream toggles.
+    enable_color: true
+    enable_depth: true
+    enable_align: false   # set true for pixel-registered RGBD; ~5-10 ms/frame
+    depth_format: raw     # raw (Z16) or colorized (RGB jet)
+
+    # ---- IMU (BMI085 on the L515) ----
+    enable_imu: true
+    accel_fps:  200
+    gyro_fps:   200
+    imu_separate_pipeline: true
+
+    # ---- Topics ----
+    color_topic: camera/color
+    depth_topic: camera/depth
+    imu_topic:   imu/data_raw
+    # frame_id stamps color, depth, and camera_info. It MUST be the
+    # REP-103 optical frame (+Z forward, +X right, +Y down) -- that
+    # is the convention RTAB-Map, depthimage_to_laserscan and
+    # rgbd_sync assume when they project the depth image into 3D.
+    # The URDF provides `camera_optical_frame` for exactly this.
+    # Using `camera_link` (the camera BODY frame) instead rotates
+    # every projected point by the body->optical transform
+    # (rpy -1.5708 0 -1.5708), which shows up as the SLAM map being
+    # rotated ~90 deg relative to the robot. So: camera_optical_frame.
+    frame_id:    camera_optical_frame
+    # imu_frame stamps the IMU messages. The IMU's axes follow the
+    # camera BODY, not the optical convention, so this stays
+    # camera_link (the EKF interprets IMU axes in that frame).
+    imu_frame:   camera_link
+

@@ -1,0 +1,57 @@
+<!--
+  tsi_isaac_nav: navigate_to_pose_bounded_recovery.xml
+
+  Based on Nav2's stock navigate_to_pose_w_replanning_and_recovery.xml,
+  with ONE deliberate change: the top-level RecoveryNode's
+  number_of_retries is capped LOW (3 instead of the stock 6).
+
+  Why: with the stock tree an unreachable goal (one set next to or
+  inside an obstacle) makes the robot loop forever. It plans, the
+  plan fails, it runs a recovery (spin, backup, wait), it replans, it
+  fails again, it recovers again, endlessly. It never reports failure
+  and never gives up.
+
+  With number_of_retries=3 the recovery branch runs at most 3 times.
+  After that the RecoveryNode returns FAILURE, the action ABORTs, and
+  goal_bridge_node reports "failed" on /web/nav_status, so the robot
+  cleanly gives up on a genuinely unreachable goal and the web UI can
+  show that it did.
+
+  Tradeoff (intentional, requested): a goal that might have been
+  reachable with more retries will sometimes be abandoned. 3 is a
+  starting point; raise it if the robot gives up too eagerly.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="3" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context"
+                                service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context"
+                              service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree"
+                                service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree"
+                                service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+          <Spin spin_dist="1.57"/>
+          <Wait wait_duration="5.0"/>
+          <BackUp backup_dist="0.30" backup_speed="0.05"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

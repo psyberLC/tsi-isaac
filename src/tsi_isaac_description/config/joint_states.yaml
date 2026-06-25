@@ -1,0 +1,51 @@
+# tsi_isaac_description: joint_state_publisher configuration.
+#
+# joint_state_publisher reads `source_list:` (topics to merge) and
+# `zeros:` (per-joint default position used when no source provides
+# one). It publishes the merged result on /joint_states, which
+# robot_state_publisher consumes to compute the TF tree.
+#
+# Data flow:
+#   arm_node ---> /arm/joint_states ---> joint_state_publisher
+#            ---> /joint_states ---> robot_state_publisher ---> TF
+#
+# arm_node publishes the arm's LIVE joint angles (parsed from the
+# RoArm's T:1051 serial feedback) on /arm/joint_states. Listing
+# that topic in source_list makes joint_state_publisher merge the
+# live values over the static `zeros` below -- so the URDF's arm TF
+# tracks the real arm. This matters because the depth camera is
+# mounted on the wrist: if the arm moves and the TF doesn't follow,
+# SLAM projects depth from a stale camera pose and corrupts the map.
+#
+# We deliberately do NOT put /joint_states in source_list.
+# joint_state_publisher publishes its own output on /joint_states;
+# subscribing to it as a source would make the node hear itself.
+
+joint_state_publisher:
+  ros__parameters:
+    # The arm driver's dedicated joint-feedback topic. Not
+    # /joint_states (that's this node's own output). If arm_node is
+    # not running, or its joint_feedback_hz is 0, nothing publishes
+    # here and joint_state_publisher falls back to `zeros` below.
+    source_list: ["/arm/joint_states"]
+
+    # Fallback joint positions (radians), used for any joint not yet
+    # seen on a source_list topic. Must match HOME_MAPPING_RAD in
+    # tsi_isaac_arm/arm_node.py (same physical pose) so the URDF's
+    # camera_link TF is correct before live feedback starts -- e.g.
+    # in the first second after launch, or in camera-only test
+    # configs where arm_node isn't running.
+    #
+    # The wheels never get feedback (no wheel-angle encoders exposed
+    # as joint states), so they stay pinned at 0; this is harmless
+    # because the wheels are visually cosmetic in the URDF and not
+    # part of any sensor TF chain.
+    zeros:
+      arm_shoulder_joint:  1.5708    # +pi/2 -- camera looks forward
+      arm_elbow_joint:     0.0
+      arm_wrist_joint:     0.0
+      arm_gripper_joint:   0.0
+      front_left_wheel_joint:  0.0
+      front_right_wheel_joint: 0.0
+      back_left_wheel_joint:   0.0
+      back_right_wheel_joint:  0.0

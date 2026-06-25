@@ -1,0 +1,97 @@
+# tsi-isaac.service
+# =================
+# systemd unit that brings up the full tsi_isaac stack at boot.
+#
+# ===========================================================
+#  HOST-SPECIFIC SETTINGS -- EDIT BEFORE INSTALL
+# ===========================================================
+#  1. User=         -- the Linux user that owns the workspace and
+#                      has the device permissions (dialout for the
+#                      arm serial, video for the L515, i2c for the
+#                      motor board). The dev shell shows 'jetson';
+#                      change if yours differs.
+#  2. ExecStartPre  -- absolute path to wait-for-network.sh
+#  3. ExecStart     -- absolute path to start-stack.sh
+#     (the install step below copies both into /opt/tsi_isaac/)
+#
+#  Also remember to edit the three host values inside
+#  start-stack.sh (workspace path, ROS_DOMAIN_ID, RMW).
+# ===========================================================
+#
+# INSTALL
+# -------
+#   sudo mkdir -p /opt/tsi_isaac
+#   sudo cp wait-for-network.sh start-stack.sh /opt/tsi_isaac/
+#   sudo chmod +x /opt/tsi_isaac/wait-for-network.sh \
+#                 /opt/tsi_isaac/start-stack.sh
+#   sudo cp tsi-isaac.service /etc/systemd/system/
+#   # ... edit User= in the installed copy if not 'jetson' ...
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable tsi-isaac.service     # start on boot
+#   sudo systemctl start  tsi-isaac.service     # start now, to test
+#
+# OPERATE
+# -------
+#   systemctl status tsi-isaac          # is it up?
+#   journalctl -u tsi-isaac -f          # live stack log
+#   journalctl -u tsi-isaac -b          # log since this boot
+#   sudo systemctl restart tsi-isaac    # clean restart
+#   sudo systemctl stop tsi-isaac       # clean stop (replaces
+#                                       #   pkill -9 -f tsi_isaac)
+#   sudo systemctl disable tsi-isaac    # stop starting on boot
+
+[Unit]
+Description=tsi_isaac mobile manipulator full stack
+# Order after the network is actually online. wait-for-network.sh
+# (ExecStartPre) is a second, explicit guard because
+# network-online.target is not reliable on its own.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+# ---- EDIT: the user that owns the workspace + device groups ----
+User=jetson
+
+# Network-readiness guard. '-' prefix: a non-zero exit (timeout) is
+# tolerated -- the stack then starts anyway rather than a slow or
+# absent network permanently blocking the robot. web_node may simply
+# be unreachable until the network appears.
+ExecStartPre=-/opt/tsi_isaac/wait-for-network.sh
+
+# The launcher: sets the ROS environment and exec's ros2 launch.
+ExecStart=/opt/tsi_isaac/start-stack.sh
+
+# Crash recovery: if the stack exits unexpectedly, restart it.
+Restart=on-failure
+RestartSec=5
+
+# Give the stack time to come up / shut down cleanly.
+# TimeoutStopSec is deliberately LONG (120 s): RTAB-Map must flush
+# and cleanly CLOSE its SQLite database (~/.ros/rtabmap.db) on
+# shutdown. That database can be several hundred MB, and closing it
+# -- WAL checkpoint, flush, close -- can take well over the systemd
+# default. If SIGKILL arrives mid-write the database is left
+# corrupt ("database disk image is malformed") and RTAB-Map cannot
+# open it next boot. 120 s ensures RTAB-Map always finishes closing
+# the DB before SIGKILL is ever considered.
+TimeoutStartSec=90
+TimeoutStopSec=120
+
+# Clean shutdown: SIGINT first (ros2 launch tears nodes down on it).
+# KillMode=mixed sends that signal to the WHOLE process group, not
+# only the ros2 launch parent -- this matters because the rtabmap
+# node ITSELF must receive the shutdown to close its database
+# gracefully. Relying on ros2 launch to forward the signal is less
+# certain; signalling the group directly is robust.
+KillSignal=SIGINT
+KillMode=mixed
+
+# All stdout/stderr from the stack goes to the journal:
+#   journalctl -u tsi-isaac
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

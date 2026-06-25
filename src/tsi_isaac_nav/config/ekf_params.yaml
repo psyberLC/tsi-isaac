@@ -1,0 +1,105 @@
+# tsi_isaac_nav: robot_localization EKF parameters.
+#
+# Fuses wheel odometry from tsi_isaac_base with the L515's BMI085 IMU
+# into a single odom -> base_link TF.
+#
+# Inputs:
+#   /odom            from tsi_isaac_odometry. Provides (x, y, yaw)
+#                    and (vx, vy, vyaw) from mecanum forward
+#                    kinematics. We fuse pose differentially (the
+#                    twist) and twist directly; absolute pose is
+#                    not trusted because of wheel slip.
+#   /imu/data_raw    from tsi_isaac_camera (BMI085 on the L515).
+#                    Provides (vroll, vpitch, vyaw, ax, ay, az).
+#                    Orientation is NOT reported (BMI085 is a 6-DOF
+#                    IMU; the L515 firmware doesn't fuse it),
+#                    so orientation_covariance[0] = -1 -- we don't
+#                    fuse orientation, only angular velocities and
+#                    linear accelerations.
+#
+# Output:
+#   /odometry/filtered  filtered (x, y, yaw, vx, vy, vyaw) state
+#   tf:  odom -> base_link  (when publish_tf: true; default)
+#
+# When use_ekf:=true at bringup, tsi_isaac_odometry is told NOT to
+# publish its own odom->base_link TF; the EKF owns it.
+
+ekf_filter_node:
+  ros__parameters:
+    use_sim_time: false
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    transform_time_offset: 0.0
+    transform_timeout: 0.0
+    print_diagnostics: true
+    debug: false
+
+    map_frame:           map
+    odom_frame:          odom
+    base_link_frame:     base_link
+    world_frame:         odom
+
+    publish_tf: true
+    publish_acceleration: false
+
+    # /odom (nav_msgs/Odometry from tsi_isaac_odometry)
+    odom0: /odom
+    # Format: [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
+    # Fuse twist (vx, vy, vyaw) -- absolute pose is not trusted
+    # because of wheel slip on mecanum rollers.
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+    odom0_relative: false
+    odom0_nodelay: true
+
+    # /imu/data_raw (sensor_msgs/Imu from L515 BMI085)
+    imu0: /imu/data_raw
+    # We fuse ONLY angular velocity around z (vyaw). The BMI085 on
+    # the L515 doesn't report orientation (covariance[0] = -1), so
+    # we can't safely fuse linear acceleration (which requires
+    # knowing tilt to subtract gravity). Yaw rate alone gives the
+    # filter useful turn-rate correction during wheel slip and
+    # mecanum-roller slop, which is the main reason to add an IMU.
+    # If you later add a 9-DOF IMU that reports orientation, you
+    # can re-enable the acceleration columns.
+    imu0_config:  [false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, true,
+                   false, false, false]
+    imu0_queue_size: 30
+    imu0_differential: false
+    imu0_relative: false
+    imu0_nodelay: true
+    # Disabled because we no longer fuse linear acceleration (see
+    # imu0_config above). Setting this true with no orientation
+    # input and no accel fusion is wasted work; setting it true
+    # while fusing accel without orientation gives garbage.
+    imu0_remove_gravitational_acceleration: false
+
+    # Process-noise diagonal (15x15). Defaults from
+    # robot_localization documentation; tune after seeing actual
+    # behaviour. Lower values = more trust in the model and less
+    # responsiveness to sensor noise.
+    process_noise_covariance: [
+      0.05, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.05, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.06, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.03, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.03, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.06, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.025,0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.025,0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.04, 0.0,    0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.01, 0.0,    0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.01, 0.0,    0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.02, 0.0,    0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.01, 0.0,    0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.01, 0.0,
+      0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.0,    0.015]

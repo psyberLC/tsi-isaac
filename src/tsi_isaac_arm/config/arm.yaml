@@ -1,0 +1,46 @@
+tsi_isaac_arm:
+  ros__parameters:
+    # --- Serial link to RoArm-M2-S ESP32 ---
+    port:     /dev/ttyUSB0
+    baudrate: 115200
+
+    # --- Keyboard step sizes (interactive mode only) ---
+    cart_step_mm:    10.0     # mm per key press in Cartesian mode
+    tool_step_rad:    0.1     # rad per key press for the tool/clamp angle
+    joint_step_rad:   0.05    # rad per key press in Joint mode
+
+    # --- Servo motion shaping ---
+    spd: 0                    # 0 = max speed
+    acc: 10                   # 0..254, 100 steps/s^2 units
+
+    # --- Output verbosity ---
+    debug: false
+
+    # --- Cartesian envelope (singularity avoidance) ---
+    shoulder_x_mm:     0.0
+    shoulder_y_mm:     0.0
+    shoulder_z_mm:   125.0
+    reach_max_mm:    480.0
+    reach_min_mm:    100.0
+    xy_min_mm:        60.0
+    z_min_mm:       -165.0
+
+    # --- Per-joint limits (radians) ---
+    base_min_rad:     -3.14
+    base_max_rad:      3.14
+    shoulder_min_rad: -1.57
+    shoulder_max_rad:  1.57
+    elbow_min_rad:    -1.10
+    elbow_max_rad:     3.14
+    hand_min_rad:      1.08
+    hand_max_rad:      3.14
+    # Polarity-flipped on this unit (gripper-direction is reversed
+    # vs. the firmware's convention).
+    tool_min_rad:      1.57
+    tool_max_rad:      3.14
+
+    # --- Continuous-hold motion ---
+    # When a `hold:<axis><sign>` command arrives, the arm nudges
+    # continuously at hold_tick_hz until a `hold:stop` arrives.
+    hold_tick_hz: 20.0
+    speed:         1.0

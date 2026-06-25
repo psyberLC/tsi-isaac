@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tsi_isaac_description</name>
+  <version>1.0.0</version>
+  <description>
+    Meshless URDF description for the Isaac mobile manipulator:
+    4x mecanum-wheel chassis (249.46 x 203.20 x 56.64 mm) with a
+    Waveshare RoArm-M2-S arm mounted on top, depth camera on the
+    wrist with 10 deg forward pitch. Dimensions are measured from
+    spec sheets; arm joints follow the RoArm kinematic spec
+    exactly. joint_state_publisher pins the arm to a "mapping
+    home" pose (shoulder = pi/2 rad, others = 0) so the camera
+    points forward by default. When arm_node gains joint feedback,
+    its /joint_states will override the defaults.
+  </description>
+  <maintainer email="you@example.com">you</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <exec_depend>urdf</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

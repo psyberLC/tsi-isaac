@@ -1,0 +1,107 @@
+# tsi_isaac_base parameters
+# Loaded by tsi_isaac_bringup launches via --params-file.
+
+tsi_isaac_control:
+  ros__parameters:
+    # ---- Geometry (must match URDF + odometry) ----
+    wheel_base:        0.32     # m, axle-to-axle (front <-> rear)
+    track_width:       0.26     # m, left <-> right
+    wheel_radius_mm:   48.5     # 97 mm dia / 2
+    pulses_per_rev:    2464     # 11 lines × 4 quadrature × 56 gearbox
+
+    # ---- Twist saturation ----
+    # Beyond these the IK still works but the driver will saturate
+    # PWM. Pick something the wheels can actually achieve when loaded.
+    vx_max:            0.50     # m/s
+    vy_max:            0.50     # m/s
+    wz_max:            1.50     # rad/s
+
+    # ---- Loop / timing ----
+    publish_rate:     50.0      # Hz, /motor_targets emit rate
+    cmd_timeout:       0.5      # s
+
+    # ---- Live speed multiplier (web UI Float32 on /base/speed) ----
+    speed:             1.0
+
+    # ---- Topics ----
+    cmd_vel_topic:     cmd_vel
+    targets_topic:     motor_targets
+    speed_topic:       base/speed
+
+tsi_isaac_driver:
+  ros__parameters:
+    # ---- Hardware ----
+    i2c_bus:           7
+    i2c_addr:          0x26
+
+    # ---- Topics ----
+    targets_topic:     motor_targets
+    encoder_topic:     motor_encoders
+    pwm_debug_topic:   motor_pwm_debug
+
+    # ---- Loop / watchdog ----
+    control_rate:    100.0      # Hz
+    cmd_timeout:       0.5      # s, on /motor_targets
+
+    # ---- Per-motor PI gains ----
+    # Calibrated against the linear-region slope (~10 ticks/s per
+    # PWM unit). Raise Kp if response is sluggish; lower if you see
+    # oscillation. Ki tuned for ~300 ms integral catch-up.
+    kp_m1: 0.08
+    kp_m2: 0.08
+    kp_m3: 0.08
+    kp_m4: 0.08
+    ki_m1: 0.30
+    ki_m2: 0.30
+    ki_m3: 0.30
+    ki_m4: 0.30
+
+    # ---- Anti-windup ----
+    # Maximum PWM contribution from the integrator. Prevents the
+    # integrator from winding up during saturation.
+    anti_windup_pwm: 200.0
+
+    # ---- Per-motor encoder sign correction ----
+    # The Quad-MD encoder polarity depends on physical wiring. Our
+    # reference robot has all four reversed; flip per-motor if the
+    # signs in your /motor_encoders contradict the commanded
+    # direction.
+    enc_sign_m1: -1
+    enc_sign_m2: -1
+    enc_sign_m3: -1
+    enc_sign_m4: -1
+
+tsi_isaac_odometry:
+  ros__parameters:
+    # ---- Geometry (must match control_node above) ----
+    wheel_base:        0.32
+    track_width:       0.26
+    wheel_radius_mm:   48.5
+    pulses_per_rev:    2464
+
+    # ---- Encoder index map ----
+    # driver_node packs the message as [M1, M2, M3, M4] = [FL, RL, FR, RR].
+    motor_index_fl:    0
+    motor_index_rl:    1
+    motor_index_fr:    2
+    motor_index_rr:    3
+
+    # ---- Topics & frames ----
+    encoder_topic:     motor_encoders
+    odom_topic:        odom
+    odom_frame:        odom
+    base_frame:        base_link
+
+    # ---- TF behaviour ----
+    # publish_tf is overridden by bringup launch when use_ekf:=true.
+    publish_tf:        true
+    publish_rate:     30.0
+    idle_reset_sec:    0.0
+
+    # ---- Covariances (diagonal) ----
+    pose_cov_xy:       0.05
+    pose_cov_yaw:      0.10
+    pose_cov_planar:   1.0e6
+    twist_cov_xy:      0.10
+    twist_cov_yaw:     0.20
+    twist_cov_planar:  1.0e6

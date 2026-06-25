@@ -1,0 +1,21 @@
+tsi_isaac_web:
+  ros__parameters:
+    # ---- Server bind ----
+    host: 0.0.0.0
+    port: 8080
+
+    # ---- Stream encoding ----
+    jpeg_quality:        80     # 1-100; lower = smaller frames
+    depth_clip_far_mm: 10000    # for depth view colorisation only
+
+    # ---- Topics (subscribed / published) ----
+    color_topic:        camera/color
+    depth_topic:        camera/depth
+    map_topic:          map
+    odom_topic:         odom
+    cmd_vel_topic:      cmd_vel
+    arm_cmd_topic:      arm/cmd
+    base_speed_topic:   base/speed
+    arm_speed_topic:    arm/speed
+    goal_topic:         goal_pose
+    cancel_goal_topic:  web/cancel_goal

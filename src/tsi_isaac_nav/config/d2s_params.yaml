@@ -1,0 +1,68 @@
+# tsi_isaac_nav: depthimage_to_laserscan parameters.
+#
+# Even with RTAB-Map as the SLAM backend, Nav2's costmap layers
+# subscribe to /scan (LaserScan) rather than to RTAB-Map's
+# point-cloud or grid output, and RTAB-Map's occupancy grid is
+# also built from this /scan (Grid/Sensor=0). d2s converts the
+# L515's depth image into a planar /scan.
+
+depthimage_to_laserscan:
+  ros__parameters:
+    # Output frame for the emitted LaserScan.
+    #
+    # MUST be a level frame (X-Y horizontal), NOT the camera frame.
+    # The L515 is mounted on the arm wrist tilted 10 deg DOWN (per
+    # the URDF camera_mount_joint rpy="0 0 0.1745"). If
+    # the scan is emitted in camera_optical_frame / camera_link it
+    # inherits that downward tilt, and every range is then treated
+    # as angled into the floor -- downstream paints a ring of false
+    # "obstacles" at the floor-intersection distance, which smears
+    # along the robot's path as it drives (the black streak through
+    # the robot marker).
+    #
+    # base_link is level (same orientation as the floor for this
+    # planar robot) and is properly connected in the TF tree under
+    # odom. The scan is therefore treated as a true horizontal
+    # slice, with the camera's 10 deg downward tilt removed via TF
+    # (camera_optical_frame -> base_link).
+    #
+    # NOTE: base_footprint would be the REP-105-conventional choice,
+    # but the URDF currently defines base_footprint_joint with
+    # parent/child SWAPPED (base_footprint as parent of base_link),
+    # which makes base_footprint collide with odom for base_link's
+    # single parent slot and fractures the TF tree. Until that URDF
+    # joint is corrected, use base_link -- it is level, connected,
+    # and works identically for a 2D scan (the 60 mm height offset
+    # between base_link and the floor is irrelevant to a planar
+    # LaserScan).
+    output_frame: base_link
+
+    # Depth horizon. The L515 is useful from ~0.25-9 m; both ends are
+    # clipped inward to drop noise. range_max is held at 5.0 m: a
+    # shorter horizon limits how far a spurious max-range return from
+    # a depth-dropout column can reach, and 5 m is ample for indoor
+    # navigation on this robot.
+    range_min: 0.30
+    range_max: 5.0
+
+    # Scan-row band. d2s collapses a horizontal band of depth-image
+    # rows, centred on the image's middle row, into one 1D scan.
+    #
+    # The camera is tilted 10 deg down, so the LOWER rows of the
+    # image look at the floor and the UPPER rows look ahead/up. A
+    # wide band centred on the middle row therefore pulls in floor
+    # pixels, which become false obstacles. d2s cannot offset the
+    # band (it is always centred), so we keep it NARROW: a thin band
+    # at the image centre samples the least-floor-contaminated rows.
+    # 28 px band. A scan column reports a hit only if it finds a
+    # valid depth pixel in this band; too thin a band means a few
+    # dropped pixels blank the whole column -> a false max-range
+    # ray. 28 px gives each column enough rows to find a valid
+    # return in, reducing spurious clear rays, while still being
+    # narrow enough to avoid heavy floor contamination. Lower toward
+    # 20 if the floor starts bleeding in; the proper long-term fix
+    # is a level camera mount or a dedicated 2D LiDAR.
+    scan_height: 28
+
+    # Time delta between input frame and emitted scan.
+    scan_time: 0.033   # 1 / 30 Hz to match a 30 fps depth stream

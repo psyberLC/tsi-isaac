@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  bt-system-primitives.urdf
+  ===========================================================================
+  Meshless URDF for the bt-system robot: 4WD mecanum chassis + RoArm-M2-S arm
+  + depth camera mounted on the wrist.
+
+  PURPOSE
+    Used for Nav2 depth-camera localization. Only the camera_optical_frame
+    pose relative to base_link matters for navigation; visual geometry uses
+    primitives (no STL meshes) so every position is unambiguous and the file
+    is portable.
+
+  BACKGROUND
+    Original bt-system was a SolidWorks URDF export that handled the chassis
+    and wheels correctly but couldn't process the arm's revolute joints
+    (sw2urdf flattened them to fixed). The arm here uses the kinematic spec
+    from the roarm_description package (Waveshare RoArm-M2-S, github.com/
+    waveshareteam/roarm_ws_em0). All STL meshes have been replaced with
+    primitive shapes built from measured dimensions.
+
+  COORDINATE CONVENTIONS
+    base_link: at chassis geometric center. +X forward, +Y left, +Z up.
+    Chassis sits with its center at the origin (not its bottom or top).
+    Arm base joint sits on top of the chassis deck (Z = +chassis_half_height).
+
+  MEASUREMENTS USED (all in meters in the file; mm here for clarity)
+    Chassis box:        249.46 (L) x 203.20 (W) x 56.64 (H) mm
+    Motor shafts:       15.88 mm above chassis bottom (Z = -12.44 from center)
+                        186.96 mm between front/back shaft centers
+                        ==> wheel axles at X = +/- 93.48 mm
+    Wheels:             dia 97 mm, width 45.35 mm
+                        5.08 mm exposed shaft between wheel-inner-face and chassis side
+                        ==> wheel Y center = +/- 129.36 mm
+    Arm base position:  cylinder front edge 24.63 mm from chassis front
+                        cylinder radius 30 mm
+                        ==> cylinder center X = 70.10 mm in base_link frame
+    Arm base height:    shoulder joint 57.57 mm above chassis top
+                        RoArm spec: shoulder is 123.06 mm above arm_base_link origin
+                        ==> arm_base_link origin Z = chassis_top - (123.06 - 57.57)
+                                                   = +28.32 - 65.49 = -37.17 mm
+    Pedestal visual:    cylinder length 57.57 mm, centered Z = 94.28 mm in arm_base frame
+                        (spans from chassis_top up to shoulder joint)
+    Elbow link:         236.82 mm long (along its local +X)
+                        wrist joint at (236.82, 30, 0) mm in elbow frame
+                        ==> 30 mm Y-offset bridged by a small visual tab
+    Wrist tube:         216 mm long (from wrist joint to gripper joint)
+                        NOTE: PDF says 280.15 mm but that's wrist-joint-to-TCP
+                        (gripper itself adds the remaining ~64 mm)
+    Camera mount:       on TOP of wrist tube, 44.82 mm from wrist's elbow end
+                        wrist tube radius 16 mm
+                        ==> mount Y in wrist frame = -44.82 mm
+                            mount X in wrist frame = -16 mm (sits on -X face,
+                            because elbow servo housing is on +X face after
+                            the wrist joint's pi/2 yaw rotation)
+                        mount tilt: rpy="0 0 0.1745" (10 deg about mount-local Z)
+                        ==> the lens faces along mount-local -Y, tilted 10 deg
+
+  AXIS-DIRECTION NOTES (default joint angles 0)
+    arm_shoulder_joint axis = (0, 0, -1): negative Z = clockwise from above
+    arm_elbow_joint axis = (0, 0, -1): with static rpy (-pi/2, -pi/2, 0),
+      elbow tube (+X_elbow) points up (+Z_world) at angle 0
+    arm_wrist_joint axis = (0, 0, 1): wrist's local -Y points along the
+      gripper direction (which is the elbow's -X after the joint rotations)
+
+  WHAT'S CORRECT KINEMATICALLY
+    All joint origins (xyz/rpy), axes, and limits match the roarm
+    kinematic spec exactly. The wrist tube's 30 mm Y offset is preserved
+    in the joint chain even though the real arm visually doesn't show
+    a "jog" at the wrist — this matters for any controller calibrated
+    to roarm spec, but doesn't affect Nav2 localization.
+
+  WHAT'S APPROXIMATE
+    Inertial values (mass, inertia tensors) are placeholders, not from
+    real measurements. They're large enough to be physically plausible
+    but shouldn't be relied on for dynamics simulation.
+    Arm visual radii (e.g. wrist tube 16 mm, elbow tube 18 mm) are
+    rough — they fit the part footprint but aren't measured.
+
+  CAMERA OPTICAL FRAME
+    Follows REP-103 convention: +Z forward (along lens optical axis),
+    +X right, +Y down. This is what depth camera drivers and Nav2 expect.
+
+  KNOWN VISUAL QUIRKS (intentional, do not "fix")
+    1. The 30 mm wrist Y-offset is visible as a kink at the elbow->wrist
+       transition. A bridge tab is drawn to fill the gap. The real arm
+       doesn't show this kink, but removing it kinematically would break
+       compatibility with roarm controllers.
+    2. The arm base pedestal cylinder's "origin" is buried inside the
+       chassis at Z = -37.17 mm in base_link frame. The visible portion
+       extends upward from chassis top by 57.57 mm. This is so that the
+       roarm's 123.06 mm shoulder-above-base offset gives the correct
+       57.57 mm shoulder-above-chassis-top.
+
+  HOW TO TWEAK
+    Camera position: edit camera_mount_joint xyz.
+    Camera tilt:     edit camera_mount_joint rpy.
+    Arm mount point: edit arm_base_joint xyz.
+    Chassis size:    edit base_link's <box size> (and re-derive wheel positions).
+-->
+<robot name="bt_system_primitives">
+
+  <!-- =========================================================== -->
+  <!--  CHASSIS                                                    -->
+  <!-- =========================================================== -->
+  <!--  BASE FOOTPRINT (floor-projected frame for Nav2)             -->
+  <!--  REP-105: base_footprint sits at floor level directly        -->
+  <!--  beneath base_link. Wheel bottom = chassis_bottom (-28.32)   -->
+  <!--  minus motor offset (-12.44 from chassis_bottom = -12.44     -->
+  <!--  from chassis_center, then wheel_radius -48.5 below that)    -->
+  <!--  -> floor at z = -60.94 mm in base_link frame                -->
+  <!-- =========================================================== -->
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.06094" rpy="0 0 0"/>
+  </joint>
+
+  <!-- =========================================================== -->
+  <!--  CHASSIS BODY (base_link)                                    -->
+  <!--  249.46 (L) x 203.20 (W) x 56.64 (H) mm box, centered at    -->
+  <!--  base_link origin. +X = forward, +Y = left, +Z = up.        -->
+  <!-- =========================================================== -->
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="10.0"/>
+      <inertia ixx="0.04" ixy="0" ixz="0" iyy="0.06" iyz="0" izz="0.08"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.24946 0.20320 0.05664"/></geometry>
+      <material name="chassis_white"><color rgba="0.85 0.85 0.85 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.24946 0.20320 0.05664"/></geometry>
+    </collision>
+  </link>
+
+  <!-- =========================================================== -->
+  <!--  WHEELS (4x mecanum, axes along Y, axles at X = +/-93.48,   -->
+  <!--  Y = +/-129.36, Z = -12.44 mm in base_link frame)           -->
+  <!-- =========================================================== -->
+
+  <link name="front_left_wheel">
+    <inertial><origin xyz="0 0 0" rpy="1.5708 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.001"/></inertial>
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry>
+      <material name="wheel_yellow"><color rgba="0.9 0.8 0.2 1.0"/></material></visual>
+    <collision><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry></collision>
+  </link>
+  <joint name="front_left_wheel_joint" type="continuous">
+    <origin xyz="0.09348 0.12936 -0.01244" rpy="0 0 0"/>
+    <parent link="base_link"/><child link="front_left_wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="front_right_wheel">
+    <inertial><origin xyz="0 0 0" rpy="1.5708 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.001"/></inertial>
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry>
+      <material name="wheel_yellow"/></visual>
+    <collision><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry></collision>
+  </link>
+  <joint name="front_right_wheel_joint" type="continuous">
+    <origin xyz="0.09348 -0.12936 -0.01244" rpy="0 0 0"/>
+    <parent link="base_link"/><child link="front_right_wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="back_left_wheel">
+    <inertial><origin xyz="0 0 0" rpy="1.5708 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.001"/></inertial>
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry>
+      <material name="wheel_yellow"/></visual>
+    <collision><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry></collision>
+  </link>
+  <joint name="back_left_wheel_joint" type="continuous">
+    <origin xyz="-0.09348 0.12936 -0.01244" rpy="0 0 0"/>
+    <parent link="base_link"/><child link="back_left_wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="back_right_wheel">
+    <inertial><origin xyz="0 0 0" rpy="1.5708 0 0"/><mass value="0.5"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.001"/></inertial>
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry>
+      <material name="wheel_yellow"/></visual>
+    <collision><origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.04535" radius="0.0485"/></geometry></collision>
+  </link>
+  <joint name="back_right_wheel_joint" type="continuous">
+    <origin xyz="-0.09348 -0.12936 -0.01244" rpy="0 0 0"/>
+    <parent link="base_link"/><child link="back_right_wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <!-- =========================================================== -->
+  <!--  ARM (RoArm-M2-S, kinematics from roarm_description spec)   -->
+  <!--  Chain: arm_base_link -> shoulder -> elbow -> wrist         -->
+  <!--         -> gripper (+ arm_hand_tcp as the TCP frame)        -->
+  <!-- =========================================================== -->
+
+  <!-- arm_base_link: pedestal from chassis top up to the shoulder joint.
+       Origin sits 37.17 mm INSIDE the chassis (so that shoulder, which
+       is 123.06 mm above this origin per roarm spec, ends up 57.57 mm
+       above chassis top as measured). Visual cylinder is the visible
+       portion poking up out of the chassis. -->
+  <link name="arm_base_link">
+    <inertial>
+      <origin xyz="0 0 0.094" rpy="0 0 0"/>
+      <mass value="0.3"/>
+      <inertia ixx="0.0003" ixy="0" ixz="0" iyy="0.0003" iyz="0" izz="0.0003"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.09428" rpy="0 0 0"/>
+      <geometry><cylinder length="0.05757" radius="0.030"/></geometry>
+      <material name="arm_grey"><color rgba="0.55 0.55 0.55 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.09428" rpy="0 0 0"/>
+      <geometry><cylinder length="0.05757" radius="0.030"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_base_joint" type="fixed">
+    <origin xyz="0.07010 0 -0.03717" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="arm_base_link"/>
+  </joint>
+
+  <!-- arm_shoulder_link: yaw servo housing at the shoulder joint. -->
+  <link name="arm_shoulder_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.09"/>
+      <inertia ixx="6e-5" ixy="0" ixz="0" iyy="2.5e-5" iyz="0" izz="5e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder length="0.040" radius="0.025"/></geometry>
+      <material name="arm_dark"><color rgba="0.20 0.20 0.20 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><cylinder length="0.040" radius="0.025"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_shoulder_joint" type="revolute">
+    <origin xyz="0.010 0 0.12306" rpy="0 0 0"/>
+    <parent link="arm_base_link"/>
+    <child link="arm_shoulder_link"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-3.1416" upper="3.1416" effort="5" velocity="2"/>
+  </joint>
+
+  <!-- arm_elbow_link: 236.82 mm upper-arm tube along local +X.
+       Wrist joint sits at (236.82, 30, 0) mm in this frame; the 30 mm
+       Y offset is bridged visually by a perpendicular tab cylinder. -->
+  <link name="arm_elbow_link">
+    <inertial>
+      <origin xyz="0.118 0 0" rpy="0 0 0"/>
+      <mass value="0.09"/>
+      <inertia ixx="3e-5" ixy="0" ixz="0" iyy="3.5e-4" iyz="0" izz="3.3e-4"/>
+    </inertial>
+    <!-- Main forearm cylinder, lying along +X -->
+    <visual>
+      <origin xyz="0.11841 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder length="0.23682" radius="0.018"/></geometry>
+      <material name="arm_grey"/>
+    </visual>
+    <collision>
+      <origin xyz="0.11841 0 0" rpy="0 1.5708 0"/>
+      <geometry><cylinder length="0.23682" radius="0.018"/></geometry>
+    </collision>
+    <!-- Bridge tab: a short cylinder along Y to bridge the 30 mm offset at the elbow→wrist joint -->
+    <visual>
+      <origin xyz="0.23682 0.015 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.030" radius="0.018"/></geometry>
+      <material name="arm_grey"/>
+    </visual>
+    <collision>
+      <origin xyz="0.23682 0.015 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.030" radius="0.018"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_elbow_joint" type="revolute">
+    <origin xyz="0 0 0" rpy="-1.5708 -1.5708 0"/>
+    <parent link="arm_shoulder_link"/>
+    <child link="arm_elbow_link"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-1.5708" upper="1.5708" effort="5" velocity="2"/>
+  </joint>
+
+  <!-- arm_wrist_link: 216 mm tube extending along local -Y toward the
+       gripper. (PDF's 280.15 mm is wrist-joint-to-TCP, including the
+       gripper itself; the tube alone is 216 mm.) -->
+  <link name="arm_wrist_link">
+    <inertial>
+      <origin xyz="0 -0.114 0" rpy="0 0 0"/>
+      <mass value="0.12"/>
+      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1.5e-5" iyz="0" izz="1e-4"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 -0.108 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.216" radius="0.016"/></geometry>
+      <material name="arm_dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.108 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.216" radius="0.016"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_wrist_joint" type="revolute">
+    <origin xyz="0.23682 0.030 0" rpy="0 0 1.5708"/>
+    <parent link="arm_elbow_link"/>
+    <child link="arm_wrist_link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.0" upper="3.1416" effort="5" velocity="2"/>
+  </joint>
+
+  <!-- arm_gripper_link: stylized claw box. -->
+  <link name="arm_gripper_link">
+    <inertial>
+      <origin xyz="0.030 0 0" rpy="0 0 0"/>
+      <mass value="0.005"/>
+      <inertia ixx="1e-6" ixy="0" ixz="0" iyy="2e-6" iyz="0" izz="1e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.030 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.040 0.025"/></geometry>
+      <material name="gripper_black"><color rgba="0.15 0.15 0.15 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.030 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.040 0.025"/></geometry>
+    </collision>
+  </link>
+  <joint name="arm_gripper_joint" type="revolute">
+    <origin xyz="0.003 -0.216 -0.001" rpy="-1.5708 0 -1.5708"/>
+    <parent link="arm_wrist_link"/>
+    <child link="arm_gripper_link"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="1.5" effort="2" velocity="2"/>
+  </joint>
+
+  <!-- arm_hand_tcp: tool center point (gripper tip), 280.15 mm from wrist joint. -->
+  <link name="arm_hand_tcp"/>
+  <joint name="arm_hand_tcp_joint" type="fixed">
+    <origin xyz="0.002 -0.2802 0" rpy="-1.5708 0 -1.5708"/>
+    <parent link="arm_wrist_link"/>
+    <child link="arm_hand_tcp"/>
+  </joint>
+
+  <!-- =========================================================== -->
+  <!--  CAMERA                                                     -->
+  <!--  Mount on TOP of wrist tube, 44.82 mm from wrist's elbow    -->
+  <!--  end, tilted 10 deg about the mount's local Z axis.         -->
+  <!--  Chain: wrist -> camera_mount_link -> camera_link           -->
+  <!--         -> camera_optical_frame (REP-103 frame for Nav2)    -->
+  <!-- =========================================================== -->
+
+  <!-- Camera mount plate: sits on the -X face of the wrist tube
+       (which is the "top" once the upstream joint rotations resolve).
+       Joint X = -wrist_tube_radius = -0.016 puts the mount flush. -->
+  <link name="camera_mount_link">
+    <inertial>
+      <origin xyz="-0.0125 0 0" rpy="0 0 0"/>
+      <mass value="0.01"/>
+      <inertia ixx="1.5e-6" ixy="0" ixz="0" iyy="9e-7" iyz="0" izz="2.3e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.0125 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.025 0.012 0.028"/></geometry>
+      <material name="mount_lightgrey"><color rgba="0.79 0.82 0.93 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0125 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.025 0.012 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="camera_mount_joint" type="fixed">
+    <origin xyz="-0.016 -0.04482 0" rpy="0 0 0.1745"/>
+    <parent link="arm_wrist_link"/>
+    <child link="camera_mount_link"/>
+  </joint>
+
+  <!-- Camera body: round housing, 65 mm out from the mount along
+       its local -X. Inherits the mount's 10-deg tilt. -->
+  <link name="camera_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05"/>
+      <inertia ixx="3e-5" ixy="0" ixz="0" iyy="3e-5" iyz="0" izz="3e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.050" radius="0.040"/></geometry>
+      <material name="cam_offwhite"><color rgba="0.92 0.92 0.90 1.0"/></material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.026 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.005" radius="0.015"/></geometry>
+      <material name="lens_black"><color rgba="0.05 0.05 0.05 1.0"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder length="0.050" radius="0.040"/></geometry>
+    </collision>
+  </link>
+  <joint name="camera_joint" type="fixed">
+    <origin xyz="-0.065 0 0" rpy="0 0 0"/>
+    <parent link="camera_mount_link"/>
+    <child link="camera_link"/>
+  </joint>
+
+  <!-- camera_optical_frame: REP-103 (+Z forward, +X right, +Y down).
+       This is the frame Nav2 / depth drivers should consume. -->
+  <link name="camera_optical_frame"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <origin xyz="0 -0.025 0" rpy="-1.5708 0 -1.5708"/>
+    <parent link="camera_link"/>
+    <child link="camera_optical_frame"/>
+  </joint>
+
+</robot>

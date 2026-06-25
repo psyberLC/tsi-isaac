@@ -1,0 +1,230 @@
+# tsi_isaac_nav: RTAB-Map parameters.
+#
+# RTAB-Map is the sole SLAM backend in this workspace; slam_toolbox
+# was deprecated. The phone web UI's robot-centered viewport
+# replaces the symmetric-around-robot view that slam_toolbox used
+# to provide.
+#
+# IMPORTANT: every RTAB-Map parameter in this file is stringly
+# typed -- "true"/"false" not true/false, "0.05" not 0.05. The
+# rtabmap node parses these strings itself; passing booleans or
+# numbers via ROS parameters raises:
+#   "parameter X has invalid type ... is of type {string},
+#    setting it to {bool} is not allowed"
+# at activation. The launch file in launch/rtabmap.launch.py is
+# also careful not to override any of these with native-typed
+# Python values.
+
+rtabmap:
+  ros__parameters:
+    # ---- Frames ----
+    frame_id:           base_link
+    odom_frame_id:      odom
+    map_frame_id:       map
+
+    # ---- Database location ----
+    # The RTAB-Map database persists between runs unless
+    # explicitly deleted. For development and re-mapping the
+    # same area cleanly, delete it before re-launching:
+    #   rm ~/.ros/rtabmap.db
+    database_path:      ~/.ros/rtabmap.db
+    queue_size:         20
+    sync_queue_size:    20
+
+    # ---- Subscriptions ----
+    # RTAB-Map subscribes to raw color + depth + camera_info
+    # directly (subscribe_depth mode, set in the launch file) and
+    # runs its own internal synchronizer. It ALSO subscribes to the
+    # /scan from depthimage_to_laserscan: the occupancy grid is
+    # built from the laser scan (Grid/Sensor below), while the
+    # depth/RGB still drives visual odometry and loop closure.
+    #
+    # Building the 2D occupancy grid from a laser scan is the
+    # standard, well-tested RTAB-Map-for-Nav2 configuration for a
+    # planar robot. The depth-to-grid projection path was not
+    # producing a populated grid on this setup; the scan path is
+    # proven (depthimage_to_laserscan yields 642 valid ranges).
+    subscribe_rgbd:     false
+    subscribe_depth:    true
+    subscribe_rgb:      false
+    subscribe_scan:     true
+    # Approximate sync. camera_node intends identical stamps for
+    # color/depth/camera_info, but L515-over-USB framesets can
+    # jitter or drop a frame; exact sync then starves (drops the
+    # whole triple). Approximate sync tolerates that and is the
+    # robust default. The scan is also folded in by approx time.
+    approx_sync:        true
+
+    # ---- 2D mode ----
+    # Force 2D operation. The mecanum base is planar; we don't
+    # need RTAB-Map's 6-DOF scan matcher and 2D is much faster.
+    Reg/Force3DoF:      "true"
+    Optimizer/Slam2D:   "true"
+
+    # ---- Grid (occupancy map) ----
+    Grid/CellSize:                 "0.05"     # 5 cm/cell, matches Nav2
+    Grid/RangeMax:                 "3.0"      # m. The L515 is a LiDAR
+                                              # depth camera; 3 m is a
+                                              # safe indoor cap (noise
+                                              # and multipath grow with
+                                              # range). Raise only if
+                                              # genuinely mapping large
+                                              # open spaces.
+    # Clip the close-range view to drop the arm IF the arm is in
+    # the camera's frame. The L515 mounts on the elbow/forearm,
+    # so when the arm hangs in its home pose the arm body fills
+    # the bottom-centre of every depth frame -- those pixels
+    # project into the grid wherever the camera points, creating
+    # a permanent black blob that follows the robot.
+    # DepthRoiRatios = [left, right, top, bottom] as fractions of
+    # the depth image to discard.
+    #
+    # If you can park the arm OUT of the camera frame (lift it up
+    # or fold it back behind the camera), set this to all zeros
+    # for the best mapping coverage. The default 0.2 (20% off the
+    # bottom) is a compromise that drops the arm body without
+    # sacrificing too much floor-level obstacle detection.
+    Grid/DepthRoiRatios:           "0.0 0.0 0.0 0.2"
+    Grid/3D:                       "false"    # 2D occupancy output
+    # Ray-tracing ENABLED.
+    #
+    # Ray-tracing clears grid cells between the sensor and each scan
+    # return as free space. This is REQUIRED for a mobile
+    # manipulator: when the robot moves an object, the cell the
+    # object used to occupy must be re-cleared, or every pick-and-
+    # place leaves a permanent ghost obstacle and the map degrades
+    # with use.
+    #
+    # The "white rays punched through obstacles" failure was NOT
+    # caused by ray-tracing itself -- it was caused by
+    # depthimage_to_laserscan emitting a NO-RETURN pixel (a depth
+    # dropout) as a max-range ray. Ray-tracing then faithfully
+    # cleared that bogus ray. The fix is upstream: scan_filter_node
+    # rewrites near-max-range "no real hit" rays to +inf, and
+    # ray-tracing does not clear along an infinite ray. So
+    # ray-tracing stays ON and only ever clears space backed by a
+    # genuine measurement.
+    Grid/RayTracing:               "true"
+    # Grid data source. RTAB-Map 0.21+ replaced the old boolean
+    # Grid/FromDepth with Grid/Sensor: 0 = laser scan, 1 = depth/
+    # RGBD, 2 = both. We use 0 -- the occupancy grid is built from
+    # the /scan (depthimage_to_laserscan), which is the proven path
+    # on this hardware. The depth still drives SLAM; it just isn't
+    # the grid source. (Grid/FromDepth is deprecated -- removed.)
+    Grid/Sensor:                   "0"
+
+    # Z-clipping: only project points between MinGroundHeight and
+    # MaxObstacleHeight (in metres above the floor) into the 2D
+    # occupancy grid. Tightening this:
+    #   - drops floor speckles and ceiling features (which the
+    #     L515 picks up from texture)
+    #   - drops the table-tops / overhead pipes that aren't real
+    #     navigation obstacles
+    # MaxGroundHeight = 0.05 means anything within 5cm of the
+    # floor is treated as ground (free, not obstacle). Lower this
+    # if low obstacles like cables, thresholds, or carpet edges
+    # are not being mapped; raise it if floor noise is being
+    # marked as obstacle.
+    Grid/MaxObstacleHeight:        "2.0"
+    Grid/MaxGroundHeight:          "0.05"
+    Grid/MinGroundHeight:          "-0.20"
+    # Ground/obstacle segmentation method.
+    #
+    # false = HEIGHT-based: a point is ground if its height (in the
+    #         map frame) is below MaxGroundHeight, an obstacle if
+    #         between MaxGroundHeight and MaxObstacleHeight, and
+    #         discarded outside [MinGroundHeight, MaxObstacleHeight].
+    #         Simple, robust, and the correct choice for a planar
+    #         robot (we have Reg/Force3DoF + Optimizer/Slam2D).
+    #
+    # true  = NORMALS-based: classifies by surface-normal direction
+    #         (flat-up = ground). Smarter for rough 3D terrain, but
+    #         it depends on the depth cloud being oriented exactly
+    #         as RTAB-Map expects. When the depth frame_id changed
+    #         from camera_link to the REP-103 camera_optical_frame,
+    #         normals segmentation began rejecting EVERY point and
+    #         the occupancy grid came out completely empty (all
+    #         cells -1) -- even though depthimage_to_laserscan, on
+    #         the same depth stream, still produced a valid scan.
+    #
+    # Height-based is correct here: flat floor, planar base, and
+    # the Max/Min height thresholds above are already tuned for it.
+    Grid/NormalsSegmentation:      "false"
+
+    # Decimate the depth point cloud before grid projection.
+    # 4x downsample is plenty at 640x480 depth, and saves
+    # significant CPU on the Orin Nano.
+    Grid/DepthDecimation:          "4"
+    Grid/VoxelSize:                "0.05"
+
+    # ---- Memory / loop closure ----
+    # The default visual loop-closure detector. Tunes itself
+    # automatically; rarely needs adjustment for indoor use.
+    # If loop closures aren't happening in a featureless
+    # environment, lower Mem/STMSize.
+    # NOTE: do NOT also set Mem/IncrementalMemory in the launch
+    # file as a Python bool -- it must remain a string.
+    Mem/IncrementalMemory:         "true"
+    Mem/InitWMWithAllNodes:        "false"
+
+    # ---- Visual front-end ----
+    Vis/MinInliers:                "12"
+    Vis/MaxFeatures:               "1000"
+
+    # ---- Publish behavior ----
+    Rtabmap/PublishStats:          "true"
+    # Intermediate nodes: OFF.
+    #
+    # With this true, frames that don't clear the RGBD/LinearUpdate
+    # /AngularUpdate motion thresholds become lightweight
+    # "intermediate" nodes. The critical fact: intermediate nodes
+    # carry NO local occupancy grid -- RTAB-Map skips grid
+    # generation for them entirely. If the robot moves slowly or in
+    # small increments, most or all nodes are intermediate, so the
+    # global occupancy grid has nothing to assemble from and stays
+    # completely empty (every cell -1) -- exactly the blank-map
+    # symptom seen here, even though depth, TF and RTAB-Map
+    # processing were all healthy.
+    #
+    # With this false, every processed frame is a full node with a
+    # local occupancy grid attached, so the global map assembles
+    # normally. The cost is a denser node graph (slightly more
+    # memory / loop-closure work), which is fine for an indoor
+    # room-scale map.
+    Rtabmap/CreateIntermediateNodes: "false"
+    Rtabmap/StartNewMapOnLoopClosure: "false"
+    # How often RTAB-Map runs its full processing cycle (Hz). The
+    # occupancy grid updates on these cycles, so this is effectively
+    # the map-fill rate.
+    #
+    # 3.0 Hz. RTAB-Map's update pipeline is largely single-threaded,
+    # so the 6-core Orin Nano bottlenecks on per-update latency, and
+    # that per-update cost rises with scene complexity. On-robot
+    # measurement (scripts/rate_probe.py) found a sustained ceiling
+    # of roughly 3.2-3.4 Hz; 3.0 sits just under it, so RTAB-Map
+    # reliably meets the configured rate -- steady updates, no
+    # growing backlog. Configuring a higher rate the node cannot
+    # sustain only adds queue lag without delivering the rate.
+    Rtabmap/DetectionRate:         "3.0"
+
+    # ROS-wrapper parameter (NOT an RTAB-Map core param, so no
+    # quotes -- it's a real bool). With CreateIntermediateNodes
+    # true, a stationary robot produces only "intermediate" nodes,
+    # and with map_always_update=false the occupancy grid updates
+    # ONLY from full (non-intermediate) nodes -- so the grid stays
+    # blank until the robot drives far enough to create a real
+    # node. Setting this true makes the grid update from every
+    # processed frame, including intermediate ones. That is what we
+    # want here: the camera is on the arm, so we want the map to
+    # grow whenever the camera sees new geometry, not only when the
+    # BASE has moved past RGBD/LinearUpdate. Costs a little CPU.
+    map_always_update: true
+
+    # ---- TF settings ----
+    wait_for_transform: 0.2
+    tf_delay:           0.05
+    tf_tolerance:       0.10
+
+# (The rgbd_sync node was removed from rtabmap.launch.py --
+#  RTAB-Map now subscribes to color/depth/camera_info directly
+#  via subscribe_depth. No rgbd_sync: block is needed.)

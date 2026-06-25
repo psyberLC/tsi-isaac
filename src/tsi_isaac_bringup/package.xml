@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>tsi_isaac_bringup</name>
+  <version>1.0.0</version>
+  <description>
+    Top-level launch composition for the Isaac mobile manipulator.
+    Provides bringup.launch.py (hardware only) and full.launch.py
+    (hardware + EKF + SLAM + Nav2). End users normally only
+    interact with this package's launch files.
+  </description>
+  <maintainer email="you@example.com">you</maintainer>
+  <license>MIT</license>
+
+  <exec_depend>tsi_isaac_base</exec_depend>
+  <exec_depend>tsi_isaac_arm</exec_depend>
+  <exec_depend>tsi_isaac_perception</exec_depend>
+  <exec_depend>tsi_isaac_nav</exec_depend>
+  <exec_depend>tsi_isaac_web</exec_depend>
+  <exec_depend>tsi_isaac_description</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
